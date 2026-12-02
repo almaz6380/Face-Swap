@@ -361,7 +361,7 @@ async function handlePhoto(file) {
     const uv = pts.map(([x, y]) => [x / c.width, y / c.height]);
     st.textContent = "Frisur wird freigestellt …";
     const tex = await photoWithPersonMask(c);
-    const hair = buildHairMesh(pts, c, alpha);
+    const hair = buildHairMesh(pts, c, alpha, tris);
     state.photo = { canvas: c, tex, pts, tris, uv, alpha, hair, avg: sampleAvg(cx, c.width, c.height, pts) };
     drawPhotoPreview();
     st.className = "status ok"; st.textContent = `✓ Gesicht erkannt (${tris.length} Dreiecke)`;
@@ -375,10 +375,28 @@ async function handlePhoto(file) {
   refreshPhotoNext();
 }
 
-/* Frisur übernehmen: Um das Gesichtsoval kommen drei äußere Ringe. Nach oben (Richtung Stirn) reichen sie weit
-   in die Haare, seitlich wenig, unten gar nicht. Live werden die Ringe mit denselben Faktoren um dein Gesicht gelegt.
-   Der Hintergrund des Fotos wird per Personen-Maske durchsichtig, so bleiben nur Haare übrig. */
-const RINGS = 3;
+/* Frisur übernehmen als 3D-Kappe.
+   Um das Gesichtsoval liegen Ringe auf einem gedachten Schädel (Ellipsoid hinter dem Gesicht):
+   - Ringe 0–2 liegen so, dass sie von vorne genau auf den Haaren im Foto landen (Umriss der Frisur bleibt).
+     Ihre Tiefe kommt vom Ellipsoid: oberhalb der Stirn wölben sie sich nach vorn.
+   - Ringe 3–4 laufen über den Oberkopf nach hinten. Von vorne sind sie verdeckt; senkst oder drehst du den Kopf,
+     kommen sie ins Bild und decken deinen eigenen Kopf ab. Ihre Farbe nehmen sie aus den Haaren am Haaransatz.
+   Live wird alles mit der echten Kopfdrehung (3D-Gesichtspunkte) gedreht. Der Foto-Hintergrund ist per Maske weg. */
+const FRONT_RINGS = 3, CROWN_RINGS = 2, RINGS = FRONT_RINGS + CROWN_RINGS;
+const SKULL = { rx: 0.56, ry: 0.88, rz: 0.66, back: 0.18 }; // in Gesichtsbreiten (Ohr zu Ohr)
+const V3 = { sub: (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]], add: (a, b) => [a[0] + b[0], a[1] + b[1], a[2] + b[2]],
+  mul: (a, k) => [a[0] * k, a[1] * k, a[2] * k], dot: (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2],
+  cross: (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]],
+  norm: a => { const l = Math.hypot(a[0], a[1], a[2]) || 1; return [a[0] / l, a[1] / l, a[2] / l]; } };
+// Kopf-Koordinaten aus 3D-Punkten (Bildpunkte, z im selben Maßstab): X = nach links der Person, Y = hoch, Z = zur Kamera
+function headFrame(P) {
+  const mid = V3.mul(V3.add(P[234], P[454]), 0.5), fw = Math.hypot(...V3.sub(P[454], P[234])) || 1;
+  const X = V3.norm(V3.sub(P[454], P[234]));
+  let Y = V3.sub(P[10], P[152]); Y = V3.norm(V3.sub(Y, V3.mul(X, V3.dot(Y, X))));
+  let Z = V3.norm(V3.cross(X, Y)); if (Z[2] > 0) Z = V3.mul(Z, -1); // kleineres z = näher an der Kamera
+  return { mid, fw, X, Y, Z, O: V3.sub(mid, V3.mul(Z, SKULL.back * fw)) };
+}
+const skullR = v => 1 / Math.sqrt((v[0] / SKULL.rx) ** 2 + (v[1] / SKULL.ry) ** 2 + (v[2] / SKULL.rz) ** 2);
 function hairFactors(pts) {
   const c = [(pts[234][0] + pts[454][0]) / 2, (pts[234][1] + pts[454][1]) / 2];
   let ux = pts[10][0] - pts[152][0], uy = pts[10][1] - pts[152][1]; const ul = Math.hypot(ux, uy) || 1; ux /= ul; uy /= ul;
@@ -390,20 +408,52 @@ function hairFactors(pts) {
     return { u, k: [k1, k2, k2 + 0.14] };
   });
 }
-function extendPoints(src, fac, out, offset) {
-  // src: Punkte (beliebiger Maßstab, je Achse linear), out: Zielarray; Ringe hinter die 468 Gesichtspunkte
-  const cx = (src[234][0] + src[454][0]) / 2, cy = (src[234][1] + src[454][1]) / 2;
-  let j = offset;
-  for (let r = 0; r < RINGS; r++)
+// Ringe im Foto (2D, nur für Texturkoordinaten der vorderen Ringe)
+function photoRings(src, fac) {
+  const cx = (src[234][0] + src[454][0]) / 2, cy = (src[234][1] + src[454][1]) / 2, out = [];
+  for (let r = 0; r < FRONT_RINGS; r++)
     for (let n = 0; n < FACE_OVAL.length; n++) {
       const p = src[FACE_OVAL[n]], k = fac[n].k[r];
-      out[j++] = [cx + (p[0] - cx) * k, cy + (p[1] - cy) * k];
+      out.push([cx + (p[0] - cx) * k, cy + (p[1] - cy) * k]);
     }
   return out;
 }
-function buildHairMesh(pts, c, faceAlpha) {
-  const fac = hairFactors(pts);
-  const all = extendPoints(pts, fac, pts.slice(), N);
+// Lage jedes Ringpunkts in Kopf-Koordinaten (Gesichtsbreiten), einmal aus dem Foto berechnet
+function hairLayout(pts, ring2d) {
+  const pf = headFrame(pts.map(p => [p[0], p[1], 0]));
+  const X = [pf.X[0], pf.X[1]], Y = [pf.Y[0], pf.Y[1]];
+  const loc = [];
+  for (const q of ring2d) {
+    const dx = q[0] - pf.mid[0], dy = q[1] - pf.mid[1];
+    const a = (dx * X[0] + dy * X[1]) / pf.fw, b = (dx * Y[0] + dy * Y[1]) / pf.fw;
+    const sq = 1 - (a / SKULL.rx) ** 2 - (b / SKULL.ry) ** 2;
+    loc.push([a, b, SKULL.back + (sq > 0 ? SKULL.rz * Math.sqrt(sq) : 0) * 0.85]);
+  }
+  // Oberkopf: Richtung der Ringpunkte, nach hinten geneigt, auf der Schädeloberfläche (etwas Haarvolumen)
+  const outer = loc.slice((FRONT_RINGS - 1) * FACE_OVAL.length);
+  for (const [tilt, vol] of [[0.6, 1.08], [1.4, 1.05]])
+    for (const o of outer) {
+      const d = Math.hypot(o[0], o[1]) || 1;
+      const v = V3.norm([o[0] / d, o[1] / d * 0.9, -tilt]);
+      loc.push(V3.mul(v, skullR(v) * vol).map((x, k) => k === 2 ? x + SKULL.back : x));
+    }
+  return loc; // z relativ zum Mittelpunkt zwischen den Ohren
+}
+// Live: Ringpunkte mit der echten Kopflage in Bildkoordinaten (0…1) umrechnen
+function liveHairPoints(lm, vw, vh, loc, out) {
+  const P = lm.map(([x, y, z]) => [x * vw, y * vh, z * vw]);
+  const f = headFrame(P);
+  for (let j = 0; j < loc.length; j++) {
+    const [a, b, c] = loc[j];
+    const w = V3.add(f.mid, V3.add(V3.mul(f.X, a * f.fw), V3.add(V3.mul(f.Y, b * f.fw), V3.mul(f.Z, c * f.fw))));
+    out[j] = [w[0] / vw, w[1] / vh];
+  }
+  return out;
+}
+function buildHairMesh(pts, c, faceAlpha, faceTris) {
+  const fac = hairFactors(pts), M = FACE_OVAL.length;
+  const ring2d = photoRings(pts, fac);
+  const loc = hairLayout(pts, ring2d);
   const ramp = (x, a, b) => Math.max(0, Math.min(1, (x - a) / (b - a)));
   // Gesichtspunkte: oben voll sichtbar (die Haare schließen direkt an), unten wie bisher weich ausgeblendet
   const cxy = [(pts[234][0] + pts[454][0]) / 2, (pts[234][1] + pts[454][1]) / 2];
@@ -413,16 +463,31 @@ function buildHairMesh(pts, c, faceAlpha) {
     const t = ramp((dx * ux + dy * uy) / l, -0.3, 0.05);
     return faceAlpha[i] * (1 - t) + t;
   });
-  for (let r = 0; r < RINGS; r++) for (const f of fac) alpha.push(r === RINGS - 1 ? 0 : ramp(f.u, r === 0 ? -0.1 : 0.15, r === 0 ? 0.25 : 0.45)); // innerer Ring reicht seitlich weiter (Schläfen)
-  const tris = delaunay(all)
-    .filter(([a, b, d]) => !(INNER_LIPS.has(a) && INNER_LIPS.has(b) && INNER_LIPS.has(d)))
-    .filter(([a, b, d]) => alpha[a] + alpha[b] + alpha[d] > 0) // ganz unsichtbare Dreiecke weglassen
-    .map(([a, b, d]) => {
-      const cr = (all[b][0] - all[a][0]) * (all[d][1] - all[a][1]) - (all[b][1] - all[a][1]) * (all[d][0] - all[a][0]);
-      return cr < 0 ? [a, d, b] : [a, b, d];
-    });
-  const uv = all.map(([x, y]) => [x / c.width, y / c.height]);
-  return { fac, pts: all, tris, uv, alpha };
+  const ringA = [f => ramp(f.u, -0.1, 0.25), f => ramp(f.u, 0.15, 0.45), () => 0, f => ramp(f.u, 0.05, 0.35), () => 0];
+  for (let r = 0; r < RINGS; r++) for (const f of fac) alpha.push(ringA[r](f));
+  // Texturkoordinaten: vordere Ringe = Haare im Foto; Oberkopf = Haare knapp über dem Haaransatz
+  const tex = pts.slice().concat(ring2d);
+  // (Fläche statt einer Pixelzeile, sonst entstehen Streifen): Ring 3 = Haare an Ring 1, Ring 4 = zwischen Ring 0 und 1
+  for (let n = 0; n < M; n++) tex.push(ring2d[M + n]);
+  for (let n = 0; n < M; n++) { const p = ring2d[n], q = ring2d[M + n]; tex.push([p[0] + (q[0] - p[0]) * 0.45, p[1] + (q[1] - p[1]) * 0.45]); }
+  // Dreiecke der Kappe: festes Gitter (Oval → Ring 0 → … ), Drehsinn aus einem gedachten Fächer nach außen
+  const idx = (r, n) => r < 0 ? FACE_OVAL[n % M] : N + r * M + (n % M);
+  const fan = (r, n) => { const p = pts[FACE_OVAL[n % M]], k = 1 + 0.3 * (r + 1); return [cxy[0] + (p[0] - cxy[0]) * k, cxy[1] + (p[1] - cxy[1]) * k]; };
+  const orient = (t, P) => { const [a, b, d] = t.map(([r, n]) => P(r, n)); const cr = (b[0] - a[0]) * (d[1] - a[1]) - (b[1] - a[1]) * (d[0] - a[0]); return cr < 0 ? [t[0], t[2], t[1]] : t; };
+  const cap = [];
+  const pairs = [[0, 3], [3, 4], [-1, 0], [0, 1], [1, 2]]; // Oberkopf zuerst (liegt hinten), setzt am inneren Ring an
+  for (const [r0, r1] of pairs)
+    for (let n = 0; n < M; n++) {
+      for (const t of [[[r0, n], [r1, n], [r1, n + 1]], [[r0, n], [r1, n + 1], [r0, n + 1]]]) {
+        const o = orient(t, fan).map(([r, k]) => idx(r, k));
+        if (alpha[o[0]] + alpha[o[1]] + alpha[o[2]] > 0) cap.push(o);
+      }
+    }
+  const face = faceTris.filter(([a, b, d]) => alpha[a] + alpha[b] + alpha[d] > 0);
+  const front = cap.filter(t => t.every(i => i < N + FRONT_RINGS * M));
+  const uv = tex.map(([x, y]) => [x / c.width, y / c.height]);
+  // Zuerst Oberkopf, dann vordere Haare, dann das Gesicht darüber
+  return { fac, loc, pts: tex, tris: cap.concat(face), previewTris: front.concat(face), uv, alpha };
 }
 // Foto mit durchsichtigem Hintergrund (Selfie Segmenter im Bild-Modus)
 let photoSeg = null;
@@ -456,7 +521,7 @@ $("hairOn").onchange = () => { if (state.photo) { drawPhotoPreview(); uploadPhot
 
 function drawPhotoPreview() {
   const P = state.photo, pv = $("photoPreview"), c = P.canvas;
-  const { pts, tris } = hairOn() ? P.hair : P;
+  const { pts, tris } = hairOn() ? { pts: P.hair.pts, tris: P.hair.previewTris } : P;
   pv.width = c.width; pv.height = c.height;
   const g = pv.getContext("2d");
   g.drawImage(c, 0, 0);
@@ -562,9 +627,8 @@ function renderFace(vw, vh) {
   for (let i = 0; i < N; i++) { posArr[i * 2] = state.lm[i][0]; posArr[i * 2 + 1] = state.lm[i][1]; }
   if (nPts > N) {
     // Ringe live berechnen; in Bildpunkten, damit Breite und Höhe gleich zählen
-    const px = state.lm.map(([x, y]) => [x * vw, y * vh]);
-    liveExt.length = 0; extendPoints(px, state.photo.hair.fac, liveExt, 0);
-    for (let j = 0; j < liveExt.length; j++) { posArr[(N + j) * 2] = liveExt[j][0] / vw; posArr[(N + j) * 2 + 1] = liveExt[j][1] / vh; }
+    liveExt.length = 0; liveHairPoints(state.lm, vw, vh, state.photo.hair.loc, liveExt);
+    for (let j = 0; j < liveExt.length; j++) { posArr[(N + j) * 2] = liveExt[j][0]; posArr[(N + j) * 2 + 1] = liveExt[j][1]; }
   }
   gl.useProgram(glProg);
   gl.bindBuffer(gl.ARRAY_BUFFER, bufPos); gl.bufferData(gl.ARRAY_BUFFER, posArr.subarray(0, nPts * 2), gl.DYNAMIC_DRAW);
