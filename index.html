@@ -370,7 +370,7 @@ $("photoNext").onclick = () => { if (state.mode === "photo") rememberPhoto(curre
 
 /* ================= Schritt 2: Video ================= */
 const srcVideo = document.createElement("video");
-srcVideo.playsInline = true; srcVideo.preload = "auto"; srcVideo.crossOrigin = "anonymous";
+srcVideo.playsInline = true; srcVideo.preload = "auto"; // kein crossOrigin: Blob-Adressen sind ohnehin eigene, Safari stolpert sonst
 srcVideo.style.cssText = "position:fixed;left:-10px;top:-10px;width:2px;height:2px;opacity:0;pointer-events:none";
 document.body.appendChild(srcVideo);
 let videoUrl = null;
@@ -379,15 +379,28 @@ function loadVideo(f) {
   if (videoUrl) URL.revokeObjectURL(videoUrl);
   videoUrl = URL.createObjectURL(f);
   const st = $("videoStatus"); st.className = "status busy"; st.textContent = "Video wird geladen …";
+  $("videoNext").disabled = true;
   $("videoPreview").src = videoUrl; $("videoPreview").classList.remove("hidden");
   srcVideo.src = videoUrl;
-  srcVideo.onloadeddata = () => {
+  srcVideo.load();
+  let done = false;
+  const ready = () => {
+    if (done || !srcVideo.videoWidth || !isFinite(srcVideo.duration)) return;
+    done = true; clearTimeout(slow);
     state.video = srcVideo;
     st.className = "status ok"; st.textContent = `✓ ${Math.round(srcVideo.duration)} s · ${srcVideo.videoWidth}×${srcVideo.videoHeight}`;
     $("videoNext").disabled = false;
-    srcVideo.currentTime = Math.min(0.1, srcVideo.duration / 2);
   };
-  srcVideo.onerror = () => { st.className = "status err"; st.textContent = "Dieses Video kann der Browser nicht abspielen."; $("videoNext").disabled = true; };
+  // iPhone-Safari meldet „loadeddata“ oft erst nach dem ersten Abspielen; die Größe kennt es schon vorher
+  srcVideo.onloadedmetadata = srcVideo.onloadeddata = srcVideo.oncanplay = ready;
+  srcVideo.onerror = () => { done = true; clearTimeout(slow); st.className = "status err"; st.textContent = "Dieses Video kann der Browser nicht abspielen."; $("videoNext").disabled = true; };
+  const slow = setTimeout(() => { if (!done) { st.className = "status err"; st.textContent = "Das Video lädt nicht. Bitte ein anderes Video wählen oder die Seite neu laden."; } }, 15000);
+  // Einmal stumm anspielen, solange der Fingertipp noch gilt: Danach darf Safari das Video
+  // später mit Ton starten (nach dem Countdown) und liefert Bilder für die Aufnahme.
+  srcVideo.muted = true;
+  const p = srcVideo.play();
+  const back = () => { srcVideo.pause(); srcVideo.currentTime = 0; srcVideo.muted = false; ready(); };
+  if (p && p.then) p.then(back, () => { srcVideo.muted = false; }); else back();
 }
 $("videoBack").onclick = () => go(0);
 $("videoNext").onclick = () => go(2);
