@@ -146,6 +146,7 @@
         </div>
         <canvas id="photoPreview" class="preview hidden"></canvas>
         <div class="status" id="photoStatus"></div>
+        <label class="check"><input type="checkbox" id="hairOn" checked> Frisur vom Foto übernehmen (Haare und Stirn aus dem Foto statt deiner eigenen)</label>
         <label class="check"><input type="checkbox" id="consent"> Das bin ich – oder die Person auf dem Foto hat zugestimmt, dass ich ihr Gesicht verwende.</label>
       </div>
       <button class="btn" id="photoNext" disabled>Weiter</button>
@@ -358,7 +359,10 @@ async function handlePhoto(file) {
     const alpha = pts.map(p => Math.min(1, distToPolygon(p, oval) / (0.09 * fw)));
     FACE_OVAL.forEach(i => (alpha[i] = 0));
     const uv = pts.map(([x, y]) => [x / c.width, y / c.height]);
-    state.photo = { canvas: c, pts, tris, uv, alpha, avg: sampleAvg(cx, c.width, c.height, pts) };
+    st.textContent = "Frisur wird freigestellt …";
+    const tex = await photoWithPersonMask(c);
+    const hair = buildHairMesh(pts, c, alpha);
+    state.photo = { canvas: c, tex, pts, tris, uv, alpha, hair, avg: sampleAvg(cx, c.width, c.height, pts) };
     drawPhotoPreview();
     st.className = "status ok"; st.textContent = `✓ Gesicht erkannt (${tris.length} Dreiecke)`;
     uploadPhotoTexture();
@@ -371,8 +375,88 @@ async function handlePhoto(file) {
   refreshPhotoNext();
 }
 
+/* Frisur übernehmen: Um das Gesichtsoval kommen drei äußere Ringe. Nach oben (Richtung Stirn) reichen sie weit
+   in die Haare, seitlich wenig, unten gar nicht. Live werden die Ringe mit denselben Faktoren um dein Gesicht gelegt.
+   Der Hintergrund des Fotos wird per Personen-Maske durchsichtig, so bleiben nur Haare übrig. */
+const RINGS = 3;
+function hairFactors(pts) {
+  const c = [(pts[234][0] + pts[454][0]) / 2, (pts[234][1] + pts[454][1]) / 2];
+  let ux = pts[10][0] - pts[152][0], uy = pts[10][1] - pts[152][1]; const ul = Math.hypot(ux, uy) || 1; ux /= ul; uy /= ul;
+  return FACE_OVAL.map(i => {
+    const dx = pts[i][0] - c[0], dy = pts[i][1] - c[1], l = Math.hypot(dx, dy) || 1;
+    const u = (dx * ux + dy * uy) / l; // 1 = genau nach oben, 0 = seitlich, −1 = Kinn
+    const up = Math.max(0, u);
+    const k1 = 1.12 + 0.35 * up, k2 = 1.25 + 0.85 * up;
+    return { u, k: [k1, k2, k2 + 0.14] };
+  });
+}
+function extendPoints(src, fac, out, offset) {
+  // src: Punkte (beliebiger Maßstab, je Achse linear), out: Zielarray; Ringe hinter die 468 Gesichtspunkte
+  const cx = (src[234][0] + src[454][0]) / 2, cy = (src[234][1] + src[454][1]) / 2;
+  let j = offset;
+  for (let r = 0; r < RINGS; r++)
+    for (let n = 0; n < FACE_OVAL.length; n++) {
+      const p = src[FACE_OVAL[n]], k = fac[n].k[r];
+      out[j++] = [cx + (p[0] - cx) * k, cy + (p[1] - cy) * k];
+    }
+  return out;
+}
+function buildHairMesh(pts, c, faceAlpha) {
+  const fac = hairFactors(pts);
+  const all = extendPoints(pts, fac, pts.slice(), N);
+  const ramp = (x, a, b) => Math.max(0, Math.min(1, (x - a) / (b - a)));
+  // Gesichtspunkte: oben voll sichtbar (die Haare schließen direkt an), unten wie bisher weich ausgeblendet
+  const cxy = [(pts[234][0] + pts[454][0]) / 2, (pts[234][1] + pts[454][1]) / 2];
+  let ux = pts[10][0] - pts[152][0], uy = pts[10][1] - pts[152][1]; const ul = Math.hypot(ux, uy) || 1; ux /= ul; uy /= ul;
+  const alpha = pts.map((p, i) => {
+    const dx = p[0] - cxy[0], dy = p[1] - cxy[1], l = Math.hypot(dx, dy) || 1;
+    const t = ramp((dx * ux + dy * uy) / l, -0.3, 0.05);
+    return faceAlpha[i] * (1 - t) + t;
+  });
+  for (let r = 0; r < RINGS; r++) for (const f of fac) alpha.push(r === RINGS - 1 ? 0 : ramp(f.u, r === 0 ? -0.1 : 0.15, r === 0 ? 0.25 : 0.45)); // innerer Ring reicht seitlich weiter (Schläfen)
+  const tris = delaunay(all)
+    .filter(([a, b, d]) => !(INNER_LIPS.has(a) && INNER_LIPS.has(b) && INNER_LIPS.has(d)))
+    .filter(([a, b, d]) => alpha[a] + alpha[b] + alpha[d] > 0) // ganz unsichtbare Dreiecke weglassen
+    .map(([a, b, d]) => {
+      const cr = (all[b][0] - all[a][0]) * (all[d][1] - all[a][1]) - (all[b][1] - all[a][1]) * (all[d][0] - all[a][0]);
+      return cr < 0 ? [a, d, b] : [a, b, d];
+    });
+  const uv = all.map(([x, y]) => [x / c.width, y / c.height]);
+  return { fac, pts: all, tris, uv, alpha };
+}
+// Foto mit durchsichtigem Hintergrund (Selfie Segmenter im Bild-Modus)
+let photoSeg = null;
+async function photoWithPersonMask(c) {
+  try {
+    fileset = fileset || await FilesetResolver.forVisionTasks(WASM);
+    if (!photoSeg) {
+      const opts = d => ({ baseOptions: { modelAssetPath: "models/selfie_segmenter.tflite", delegate: d }, runningMode: "IMAGE",
+        outputCategoryMask: false, outputConfidenceMasks: true });
+      try { photoSeg = await ImageSegmenter.createFromOptions(fileset, opts("GPU")); }
+      catch (e) { photoSeg = await ImageSegmenter.createFromOptions(fileset, opts("CPU")); }
+    }
+    const t = document.createElement("canvas"); t.width = c.width; t.height = c.height;
+    const tx = t.getContext("2d"); tx.drawImage(c, 0, 0);
+    const img = tx.getImageData(0, 0, t.width, t.height), d = img.data;
+    let ok = false;
+    photoSeg.segment(c, res => {
+      const m = res.confidenceMasks && res.confidenceMasks[0]; if (!m) return;
+      const f = m.getAsFloat32Array();
+      if (f.length !== t.width * t.height) return;
+      for (let i = 0; i < f.length; i++) { const a = Math.max(0, Math.min(1, (f[i] - 0.25) / 0.5)); d[i * 4 + 3] = a * a * (3 - 2 * a) * 255; }
+      ok = true;
+    });
+    if (!ok) return c;
+    tx.putImageData(img, 0, 0);
+    return t;
+  } catch (e) { console.warn("Foto-Maske", e); return c; }
+}
+const hairOn = () => $("hairOn").checked;
+$("hairOn").onchange = () => { if (state.photo) { drawPhotoPreview(); uploadPhotoTexture(); } };
+
 function drawPhotoPreview() {
-  const { canvas: c, pts, tris } = state.photo, pv = $("photoPreview");
+  const P = state.photo, pv = $("photoPreview"), c = P.canvas;
+  const { pts, tris } = hairOn() ? P.hair : P;
   pv.width = c.width; pv.height = c.height;
   const g = pv.getContext("2d");
   g.drawImage(c, 0, 0);
@@ -441,7 +525,7 @@ function initGL() {
   gl.attachShader(glProg, sh(gl.FRAGMENT_SHADER, `precision mediump float;
     uniform sampler2D uTex; uniform vec3 uGain; varying vec2 vUv; varying float vA;
     void main(){ vec4 c = texture2D(uTex, vUv); vec3 rgb = clamp(c.rgb * uGain, 0.0, 1.0);
-      float a = vA * vA * (3.0 - 2.0 * vA); gl_FragColor = vec4(rgb * a, a); }`));
+      float a = vA * vA * (3.0 - 2.0 * vA) * c.a; gl_FragColor = vec4(rgb * a, a); }`));
   gl.linkProgram(glProg); gl.useProgram(glProg);
   bufPos = gl.createBuffer(); bufUv = gl.createBuffer(); bufA = gl.createBuffer(); bufIdx = gl.createBuffer();
   tex = gl.createTexture();
@@ -460,22 +544,30 @@ function uploadPhotoTexture() {
   const p = state.photo;
   gl.bindTexture(gl.TEXTURE_2D, tex);
   gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
-  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, p.canvas);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, p.tex || p.canvas);
   for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]])
     gl.texParameteri(gl.TEXTURE_2D, k, v);
-  gl.bindBuffer(gl.ARRAY_BUFFER, bufUv); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(p.uv.flat()), gl.STATIC_DRAW);
-  gl.bindBuffer(gl.ARRAY_BUFFER, bufA); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(p.alpha), gl.STATIC_DRAW);
-  gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, bufIdx); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint16Array(p.tris.flat()), gl.STATIC_DRAW);
-  nIdx = p.tris.length * 3;
+  const m = hairOn() ? p.hair : p;
+  gl.bindBuffer(gl.ARRAY_BUFFER, bufUv); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(m.uv.flat()), gl.STATIC_DRAW);
+  gl.bindBuffer(gl.ARRAY_BUFFER, bufA); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(m.alpha), gl.STATIC_DRAW);
+  gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, bufIdx); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint16Array(m.tris.flat()), gl.STATIC_DRAW);
+  nIdx = m.tris.length * 3; nPts = m.uv.length;
 }
-const posArr = new Float32Array(N * 2);
+const posArr = new Float32Array((N + RINGS * FACE_OVAL.length) * 2);
+let nPts = N, liveExt = [];
 function renderFace(vw, vh) {
   if (glCanvas.width !== vw || glCanvas.height !== vh) { glCanvas.width = vw; glCanvas.height = vh; }
   gl.viewport(0, 0, vw, vh);
   gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT);
   for (let i = 0; i < N; i++) { posArr[i * 2] = state.lm[i][0]; posArr[i * 2 + 1] = state.lm[i][1]; }
+  if (nPts > N) {
+    // Ringe live berechnen; in Bildpunkten, damit Breite und Höhe gleich zählen
+    const px = state.lm.map(([x, y]) => [x * vw, y * vh]);
+    liveExt.length = 0; extendPoints(px, state.photo.hair.fac, liveExt, 0);
+    for (let j = 0; j < liveExt.length; j++) { posArr[(N + j) * 2] = liveExt[j][0] / vw; posArr[(N + j) * 2 + 1] = liveExt[j][1] / vh; }
+  }
   gl.useProgram(glProg);
-  gl.bindBuffer(gl.ARRAY_BUFFER, bufPos); gl.bufferData(gl.ARRAY_BUFFER, posArr, gl.DYNAMIC_DRAW);
+  gl.bindBuffer(gl.ARRAY_BUFFER, bufPos); gl.bufferData(gl.ARRAY_BUFFER, posArr.subarray(0, nPts * 2), gl.DYNAMIC_DRAW);
   attrib("aPos", bufPos, 2); attrib("aUv", bufUv, 2); attrib("aA", bufA, 1);
   gl.uniform3fv(uGain, state.gain);
   gl.bindTexture(gl.TEXTURE_2D, tex);
@@ -895,7 +987,7 @@ function compose() {
   const want = $("swapOn").checked && state.faceSeen && state.lm;
   const swap3d = want && state.mode === "3d" && av && av.cur && state.mat;
   const swap = want && state.mode === "photo" && state.photo && gl && nIdx;
-  if (swap) { renderFace(vw, vh); clx.drawImage(glCanvas, 0, 0); }
+  if (swap) { renderFace(vw, vh); if (state.layout !== "cut") clx.drawImage(glCanvas, 0, 0); }
   if (swap3d) { renderFigure(vw, vh); if (state.layout !== "cut") clx.drawImage(av.canvas, 0, 0); }
   const fb = faceBox(vw, vh);
 
@@ -912,7 +1004,16 @@ function compose() {
       cutx.drawImage(maskCanvas, 0, 0, vw, vh);
       cutx.globalCompositeOperation = "source-over";
       // Figurenkopf erst nach dem Freistellen, sonst schneidet die Maske Ohren und Antenne ab
+      if (swap) cutx.drawImage(glCanvas, 0, 0);
       if (swap3d) cutx.drawImage(av.canvas, 0, 0);
+      // Kanten des Kamerabilds (links, rechts, oben) weich ausblenden statt hart abschneiden
+      cutx.globalCompositeOperation = "destination-out";
+      const e = vw * 0.07, gx = (x0, x1) => { const g = cutx.createLinearGradient(x0, 0, x1, 0); g.addColorStop(0, "#000"); g.addColorStop(1, "rgba(0,0,0,0)"); return g; };
+      cutx.fillStyle = gx(0, e); cutx.fillRect(0, 0, e, vh);
+      cutx.fillStyle = gx(vw, vw - e); cutx.fillRect(vw - e, 0, e, vh);
+      const gt = cutx.createLinearGradient(0, 0, 0, e); gt.addColorStop(0, "#000"); gt.addColorStop(1, "rgba(0,0,0,0)");
+      cutx.fillStyle = gt; cutx.fillRect(0, 0, vw, e);
+      cutx.globalCompositeOperation = "source-over";
       const c = state.cut, dh = H * c.size, dw = dh * vw / vh;
       drawMirrored(cutLayer, 0, 0, vw, vh, c.x - dw / 2, H - dh + c.dy, dw, dh);
     }
@@ -990,7 +1091,7 @@ out.addEventListener("pointerdown", e => {
 out.addEventListener("pointermove", e => {
   if (!drag) return;
   if (drag.cut) { const [x, y] = toCanvas(e), c = state.cut;
-    c.x = Math.max(0, Math.min(W, x - drag.cut[0])); c.dy = Math.max(-H * 0.3, Math.min(H * 0.5, y - drag.cut[1])); return; }
+    c.x = Math.max(0, Math.min(W, x - drag.cut[0])); c.dy = Math.max(0, Math.min(H * 0.5, y - drag.cut[1])); return; } // unten bleibt am Bildrand, sonst schwebt der Oberkörper
   const [x, y] = toCanvas(e), b = state.bubble;
   b.x = Math.max(b.r, Math.min(W - b.r, x - drag[0])); b.y = Math.max(b.r, Math.min(H - b.r, y - drag[1]));
 });

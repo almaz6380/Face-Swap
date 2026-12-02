@@ -70,6 +70,11 @@ hoch. Es muss von vorne zu sehen sein und menschliche Proportionen haben, sonst 
 **Grenzen:** Hals, Schultern und sehr lange Haare bleiben sichtbar. Die Mimik ist comichaft, nicht lippengenau.
 
 ## So bewegt sich das Foto-Gesicht
+- **Frisur vom Foto übernehmen** (Schritt 1, standardmäßig an): Um das Gesicht kommen drei zusätzliche Ringe, die nach
+  oben weit in die Haare reichen. Der Hintergrund des Fotos wird dabei per Personen-Maske durchsichtig, so werden nur
+  Haare übertragen. Ohne Haken wird wie früher nur die Gesichtsfläche (Augenbrauen bis Kinn) ersetzt.
+- **Bestes Foto:** frontal, neutraler Mund (ein breites Lachen mit Zähnen wird auf deinen Mund gezogen), Haare nicht
+  vom Bildrand abgeschnitten, ruhiger heller Hintergrund.
 - Die App erkennt 478 Punkte im Gesicht: einmal im Foto und in jedem Kamerabild.
 - Das Foto wird in rund 900 Dreiecke zerlegt. Jedes Dreieck folgt live deinen Gesichtspunkten.
 - Damit macht das Foto Kopfdrehung, Abstand, Mund, Augenbrauen und Lächeln mit.
