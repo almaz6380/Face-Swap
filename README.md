@@ -86,7 +86,7 @@ hoch. Es muss von vorne zu sehen sein und menschliche Proportionen haben, sonst 
 ## Im Browser nutzen (kostenlos)
 Kamera und Installation funktionieren nur über HTTPS. GitHub Pages liefert das gratis:
 1. In diesem Repo **Settings → Pages:** *Deploy from a branch*, Branch `main`, Ordner `/ (root)`, **Save**.
-2. Nach 1–2 Minuten läuft die App unter `https://almaz6380.github.io/face-swap/`. Auf dem Handy öffnen und
+2. Nach 1–2 Minuten läuft die App unter `https://almaz6380.github.io/Face-Swap/`. Auf dem Handy öffnen und
    installieren (siehe oben).
 
 **Updates:** Wenn du später Dateien änderst, holt sich die installierte App die neue Version beim nächsten Start mit
