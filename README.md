@@ -37,8 +37,11 @@ Videos verlassen das Gerät nicht.
    - **Kreis:** dein Gesicht als Kreis, verschiebbar.
    - **Kopf groß:** dein Kopf freigestellt über dem Video.
 4. **Aufnehmen:** Nach dem Countdown laufen Video und Kamera gleichzeitig.
-   - **⏸ links neben dem Aufnahmeknopf** hält nur das Originalvideo an. Du redest weiter, die Aufnahme läuft weiter.
-     Mit ▶ geht das Video an derselben Stelle weiter. Am Ende ist alles **eine durchgehende Aufnahme**.
+   - **⏸ Video** (links neben dem Aufnahmeknopf) hält nur das Originalvideo an. Du redest weiter, die Aufnahme läuft
+     weiter. Mit ▶ geht das Video an derselben Stelle weiter.
+   - **⏸ Aufnahme** (rechts) hält alles an: Video, Kamera und Ton. In der Pause wird nichts aufgenommen. Mit
+     **● Weiter** geht es nahtlos weiter; läuft das Video vorher, läuft es auch danach weiter.
+   - Am Ende ist alles **eine durchgehende Aufnahme**.
    - Am Videoende stoppt die Aufnahme automatisch (abschaltbar). Höchstens 5 Minuten pro Aufnahme.
 5. **Teilen:** Das Teilen-Menü des Handys öffnet sich, dort TikTok oder Instagram wählen. Alternativ speichern und
    in der App hochladen.

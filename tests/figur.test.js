@@ -72,6 +72,17 @@ const S = process.argv[2];
   check(Math.abs(t2 - t1) < 0.05 && await p.isVisible('#recBadge'), `Pause: Video steht (${t1.toFixed(2)} s), Aufnahme läuft weiter`);
   await p.locator('#stage').screenshot({ path: `${S}/fig-pause.png` });
   await p.click('#pauseBtn');
+  // Ganze Aufnahme pausieren: Recorder pausiert, Video steht, Zeit läuft nicht weiter
+  await p.waitForTimeout(300);
+  await p.click('#holdBtn'); await p.waitForTimeout(300);
+  const h1 = await p.evaluate(() => [document.querySelector('video:not(#cam):not(#videoPreview):not(#resultVideo)').currentTime, document.getElementById('recBadge').textContent]);
+  await p.waitForTimeout(1500);
+  const h2 = await p.evaluate(() => document.querySelector('video:not(#cam):not(#videoPreview):not(#resultVideo)').currentTime);
+  check(h1[1] === 'Pause' && Math.abs(h2 - h1[0]) < 0.05 && await p.isDisabled('#pauseBtn'), `Ganze Aufnahme pausiert: Video steht bei ${h1[0].toFixed(2)} s, Anzeige „${h1[1]}“`);
+  await p.screenshot({ path: `${S}/fig-hold.png` });
+  await p.click('#holdBtn'); await p.waitForTimeout(700);
+  const h3 = await p.evaluate(() => document.querySelector('video:not(#cam):not(#videoPreview):not(#resultVideo)').currentTime);
+  check(h3 > h2 + 0.2, `Fortsetzen: Video läuft weiter (${h3.toFixed(2)} s)`);
   await p.waitForSelector('#s-result:not(.hidden)', { timeout: 30000 });
   const r = await p.evaluate(() => window.FR.result);
   check(r && r.size > 100000, `Video exportiert: ${JSON.stringify(r)}`);
