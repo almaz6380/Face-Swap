@@ -53,12 +53,25 @@ const S = process.argv[2];
   check(await p.evaluate(() => Object.keys(window.FR.bs).length >= 50), 'Mimik-Werte kommen an');
   check(await p.isHidden('#labelOnWrap'), '„Face-Swap“-Hinweis ist bei der 3D-Figur ausgeblendet');
   await p.waitForTimeout(1200);
-  for (const l of ['split', 'bubble', 'head']) {
+  await p.waitForTimeout(1500); // Freistellen braucht einen Moment zum Laden
+  for (const l of ['cut', 'split', 'bubble', 'head']) {
     await p.click(`.chip[data-l="${l}"]`); await p.waitForTimeout(700);
     await p.locator('#stage').screenshot({ path: `${S}/fig-${l}.png` });
   }
-  await p.click('.chip[data-l="split"]');
+  // Freigestellt: Hintergrund wird durchsichtig, Person sitzt auf dem Video
+  await p.click('.chip[data-l="cut"]'); await p.waitForTimeout(800);
+  check(await p.evaluate(() => !!document.getElementById('cutSize') && !document.getElementById('cutSize').classList.contains('hidden')), 'Größenregler bei „Freigestellt“ sichtbar');
   await p.click('#recBtn');
+  await p.waitForSelector('#pauseBtn:not(.hidden)', { timeout: 10000 });
+  await p.waitForTimeout(800);
+  await p.click('#pauseBtn'); await p.waitForTimeout(400);
+  const t1 = await p.evaluate(() => document.querySelector('video:not(#cam):not(#videoPreview):not(#resultVideo)').currentTime);
+  check(await p.isVisible('#pauseHint'), 'Pause: Hinweis „Video pausiert“ erscheint');
+  await p.waitForTimeout(1200);
+  const t2 = await p.evaluate(() => document.querySelector('video:not(#cam):not(#videoPreview):not(#resultVideo)').currentTime);
+  check(Math.abs(t2 - t1) < 0.05 && await p.isVisible('#recBadge'), `Pause: Video steht (${t1.toFixed(2)} s), Aufnahme läuft weiter`);
+  await p.locator('#stage').screenshot({ path: `${S}/fig-pause.png` });
+  await p.click('#pauseBtn');
   await p.waitForSelector('#s-result:not(.hidden)', { timeout: 30000 });
   const r = await p.evaluate(() => window.FR.result);
   check(r && r.size > 100000, `Video exportiert: ${JSON.stringify(r)}`);

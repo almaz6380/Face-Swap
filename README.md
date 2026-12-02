@@ -31,10 +31,15 @@ Videos verlassen das Gerät nicht.
 2. **Video wählen:** Das Video vorher in TikTok oder Instagram speichern („Speichern“ bzw. „Zur Galerie“) und dann
    aus der Galerie auswählen.
 3. **Layout wählen:**
+   - **Freigestellt (Standard):** Video im Vollbild, du ohne deinen Hintergrund davor – wie bei Reaction-Creatorn.
+     Mit dem Finger verschieben, mit dem Regler größer oder kleiner machen.
    - **Geteilt:** Video oben, du unten.
    - **Kreis:** dein Gesicht als Kreis, verschiebbar.
    - **Kopf groß:** dein Kopf freigestellt über dem Video.
-4. **Aufnehmen:** Nach dem Countdown laufen Video und Kamera gleichzeitig. Am Videoende stoppt die Aufnahme automatisch.
+4. **Aufnehmen:** Nach dem Countdown laufen Video und Kamera gleichzeitig.
+   - **⏸ links neben dem Aufnahmeknopf** hält nur das Originalvideo an. Du redest weiter, die Aufnahme läuft weiter.
+     Mit ▶ geht das Video an derselben Stelle weiter. Am Ende ist alles **eine durchgehende Aufnahme**.
+   - Am Videoende stoppt die Aufnahme automatisch (abschaltbar). Höchstens 5 Minuten pro Aufnahme.
 5. **Teilen:** Das Teilen-Menü des Handys öffnet sich, dort TikTok oder Instagram wählen. Alternativ speichern und
    in der App hochladen.
 
@@ -121,6 +126,9 @@ In der App ersetzt das Teilen-Menü den Speichern-Knopf: Das Video wird in den Z
   liegt im Repo.
 - Face-Swap per WebGL: ein Zeichenaufruf für das Foto-Gitter. Umgeklappte Dreiecke werden verworfen
   (Backface-Culling). Weicher Rand über Alpha pro Punkt, Farbangleich über einen Verstärkungsfaktor pro Farbkanal.
+- Freistellen: MediaPipe Selfie Segmenter (`models/selfie_segmenter.tflite`, 250 KB, Apache-2.0). Gerechnet wird auf
+  einem 256 Pixel breiten Bild, die Maske wird weich hochskaliert und mit dem vorigen Bild gemischt (ruhiger Rand).
+  Der Figurenkopf wird erst nach dem Freistellen gezeichnet, damit Ohren und Antenne nicht abgeschnitten werden.
 - Aufnahme: Canvas 720×1280 (9:16) + Videoton + Mikrofon über WebAudio gemischt, aufgezeichnet mit `MediaRecorder`.
 - Teilen: `navigator.share({ files })`, sonst Download.
 - Web-App:

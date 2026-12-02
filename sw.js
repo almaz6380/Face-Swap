@@ -1,10 +1,10 @@
 // FaceReact Service-Worker: macht die App installierbar und offline-fähig
 // und nimmt geteilte Videos/Fotos entgegen (Android „Teilen an FaceReact“).
-const VERSION = "facereact-v5";
+const VERSION = "facereact-v6";
 const SHARED = "facereact-shared";
 
 const SHELL = [
-  "./", "./index.html", "./manifest.webmanifest", "./models/face_landmarker.task", "./lib/three.module.min.js",
+  "./", "./index.html", "./manifest.webmanifest", "./models/face_landmarker.task", "./models/selfie_segmenter.tflite", "./lib/three.module.min.js",
   "./lib/mediapipe/vision_bundle.mjs", "./lib/mediapipe/wasm/vision_wasm_internal.js", "./lib/mediapipe/wasm/vision_wasm_internal.wasm",
   "./icons/icon-180.png", "./icons/icon-192.png", "./icons/icon-512.png",
 ];

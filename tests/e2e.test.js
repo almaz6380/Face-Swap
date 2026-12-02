@@ -26,7 +26,8 @@ const S = process.argv[2];
   await p.click('#videoNext');
   await p.waitForFunction(() => window.FR.faceSeen === true, null, { timeout: 60000 });
   await p.waitForTimeout(1500);
-  for (const l of ['split', 'bubble', 'head']) {
+  await p.waitForTimeout(1500);
+  for (const l of ['cut', 'split', 'bubble', 'head']) {
     await p.click(`.chip[data-l="${l}"]`); await p.waitForTimeout(800);
     await p.locator('#stage').screenshot({ path: `${S}/l-${l}.png` });
   }
