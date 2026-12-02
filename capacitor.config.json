@@ -1,0 +1,7 @@
+{
+  "appId": "io.github.almaz6380.facereact",
+  "appName": "FaceReact",
+  "webDir": "www",
+  "backgroundColor": "#0b0b12",
+  "ios": { "contentInset": "never" }
+}

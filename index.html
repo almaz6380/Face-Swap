@@ -1,0 +1,1068 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0b0b12">
+<title>FaceReact</title>
+<meta name="description" content="Reaction-Videos mit Face-Swap: dein Gesicht wird live durch ein Foto ersetzt. Kostenlos, alles bleibt auf dem Handy.">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" type="image/png" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/icon-180.png">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="FaceReact">
+<style>
+  :root {
+    --bg: #0b0b12;
+    --panel: #161622;
+    --line: rgba(255,255,255,0.12);
+    --text: #f3f3f8;
+    --muted: #9b9cb0;
+    --accent: #ff3d6e;
+    --accent-2: #36e0c8;
+    --good: #3ddc84;
+    --bad: #ff5a5a;
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; min-height: 100%; background: var(--bg); color: var(--text);
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  body { display: flex; justify-content: center; }
+  main { width: 100%; max-width: 480px; min-height: 100dvh; padding: max(14px, env(safe-area-inset-top)) 16px max(16px, env(safe-area-inset-bottom)); display: flex; flex-direction: column; gap: 12px; }
+  header { display: flex; align-items: center; justify-content: space-between; }
+  .logo { font-weight: 900; font-size: 22px; letter-spacing: -.02em; }
+  .logo span { color: var(--accent); }
+  .steps { display: flex; gap: 5px; }
+  .steps i { width: 26px; height: 5px; border-radius: 9px; background: var(--line); display: block; }
+  .steps i.on { background: var(--accent); }
+  h1 { font-size: 22px; margin: 6px 0 0; line-height: 1.2; }
+  p { margin: 0; color: var(--muted); font-size: 15px; line-height: 1.45; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 18px; padding: 14px; }
+  .hidden { display: none !important; }
+  .btn { width: 100%; padding: 15px; border-radius: 14px; border: 0; font: inherit; font-weight: 800; font-size: 17px;
+    background: var(--accent); color: #fff; cursor: pointer; }
+  .btn:disabled { background: #34344a; color: #8a8ba0; }
+  .btn.ghost { background: transparent; border: 1px solid var(--line); color: var(--text); font-weight: 700; }
+  .btn.small { padding: 10px; font-size: 15px; }
+  .pick { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; min-height: 150px;
+    border: 2px dashed var(--line); border-radius: 18px; color: var(--muted); font-weight: 600; text-align: center; padding: 16px; cursor: pointer; }
+  .pick b { color: var(--text); font-size: 17px; }
+  .pick input { display: none; }
+  .preview { width: 100%; border-radius: 14px; display: block; background: #000; }
+  .status { font-size: 14px; font-weight: 600; min-height: 20px; }
+  .status.ok { color: var(--good); } .status.err { color: var(--bad); } .status.busy { color: var(--muted); }
+  label.check { display: flex; gap: 10px; align-items: flex-start; font-size: 14.5px; color: var(--text); line-height: 1.4; }
+  label.check input { width: 20px; height: 20px; flex: none; margin-top: 1px; accent-color: var(--accent); }
+  .note { font-size: 13px; color: var(--muted); line-height: 1.4; }
+  .row { display: flex; gap: 8px; }
+  .chips { display: flex; gap: 6px; }
+  .chip { flex: 1; padding: 10px 4px; border-radius: 12px; border: 1px solid var(--line); background: transparent; color: var(--muted);
+    font: inherit; font-size: 13.5px; font-weight: 700; cursor: pointer; }
+  .chip.on { background: var(--text); color: var(--bg); border-color: var(--text); }
+  .toggles { display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 14px; }
+  .toggles label { display: inline-flex; gap: 6px; align-items: center; }
+  .toggles input { accent-color: var(--accent); }
+
+  .stage { position: relative; width: 100%; aspect-ratio: 9 / 16; border-radius: 18px; overflow: hidden; background: #000; touch-action: none; }
+  .stage canvas { width: 100%; height: 100%; display: block; }
+  .overlay { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; pointer-events: none;
+    font-size: 110px; font-weight: 900; color: #fff; text-shadow: 0 4px 24px rgba(0,0,0,.6); }
+  .rec { position: absolute; top: 12px; left: 12px; background: rgba(0,0,0,.55); padding: 6px 12px; border-radius: 999px;
+    font-weight: 800; font-size: 14px; display: flex; gap: 7px; align-items: center; }
+  .rec::before { content: ""; width: 10px; height: 10px; border-radius: 50%; background: var(--accent); animation: blink 1s infinite; }
+  @keyframes blink { 50% { opacity: .2; } }
+  .facehint { position: absolute; bottom: 12px; left: 50%; transform: translateX(-50%); background: rgba(0,0,0,.6);
+    padding: 6px 12px; border-radius: 999px; font-size: 13px; font-weight: 600; white-space: nowrap; }
+  .recbtn { width: 76px; height: 76px; border-radius: 50%; border: 5px solid #fff; background: var(--accent); margin: 0 auto; display: block; cursor: pointer; }
+  .recbtn.stop { background: transparent; position: relative; }
+  .recbtn.stop::after { content: ""; position: absolute; inset: 20px; border-radius: 6px; background: var(--accent); }
+  .center { text-align: center; }
+  a.btn { display: block; text-align: center; text-decoration: none; }
+  .install { padding: 7px 12px; border-radius: 999px; border: 1px solid var(--accent); background: transparent; color: var(--text);
+    font: inherit; font-size: 13px; font-weight: 700; cursor: pointer; }
+  .banner { background: rgba(54,224,200,0.12); border: 1px solid rgba(54,224,200,0.4); border-radius: 14px; padding: 10px 12px; font-size: 14px; line-height: 1.4; }
+  .stack { display: flex; flex-direction: column; gap: 12px; }
+  #figPreview { width: 100%; aspect-ratio: 1; border-radius: 14px; display: block; background: radial-gradient(circle at 50% 40%, #2a2a40, #0f0f18); }
+  #figPreview.small { width: 62%; margin: 0 auto; }
+  .chip.mini { padding: 8px 2px; font-size: 12.5px; }
+  .edrow { display: flex; align-items: center; gap: 8px; }
+  .edrow > span { width: 48px; flex: none; font-size: 13px; font-weight: 700; color: var(--muted); }
+  .edrow .chips { flex: 1; }
+  .colors { display: flex; gap: 10px; flex: 1; }
+  .colors label { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 3px; font-size: 12px; color: var(--muted); }
+  .colors input { width: 100%; height: 38px; padding: 2px; border: 1px solid var(--line); border-radius: 10px; background: none; }
+  .linkish { background: none; border: 0; color: var(--muted); font: inherit; font-size: 13px; text-decoration: underline; cursor: pointer; padding: 2px; }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <div class="logo">Face<span>React</span></div>
+    <button class="install hidden" id="installBtn">📲 App installieren</button>
+    <div class="steps" id="steps"><i></i><i></i><i></i><i></i></div>
+  </header>
+  <div class="banner hidden" id="iosHint">📲 <b>Als App installieren:</b> unten auf <b>Teilen</b> tippen, dann <b>„Zum Home-Bildschirm“</b>.</div>
+  <div class="banner hidden" id="sharedBanner"></div>
+
+  <!-- 1: Gesicht -->
+  <section id="s-photo">
+    <h1>1. Dein neues Gesicht</h1>
+    <p>Es ersetzt in der Reaktion live dein Gesicht und macht Kopfbewegung und Mimik mit.</p>
+    <div class="chips" id="modes" style="margin-top:12px">
+      <button class="chip on" data-m="3d">🎭 3D-Figur</button>
+      <button class="chip" data-m="photo">📷 Foto-Gesicht</button>
+    </div>
+    <div class="card" style="margin-top:12px; display:flex; flex-direction:column; gap:12px">
+      <div class="stack" id="p-3d">
+        <div class="chips" id="figs"></div>
+        <canvas id="figPreview" width="480" height="480"></canvas>
+        <div class="stack hidden" id="figEditor"></div>
+        <div class="status" id="figStatus"></div>
+      </div>
+      <div class="stack hidden" id="p-photo">
+        <label class="pick" id="photoPick">
+          <input type="file" id="photoInput" accept="image/*">
+          <b>📷 Foto auswählen</b>
+          Von vorne, gut beleuchtet, Gesicht gut sichtbar
+        </label>
+        <div class="row hidden" id="lastPhotoRow" style="align-items:center; justify-content:space-between">
+          <button class="btn ghost small" id="lastPhotoBtn" style="flex:1">↺ Letztes Foto verwenden</button>
+          <button class="linkish" id="forgetPhotoBtn">vergessen</button>
+        </div>
+        <canvas id="photoPreview" class="preview hidden"></canvas>
+        <div class="status" id="photoStatus"></div>
+        <label class="check"><input type="checkbox" id="consent"> Das bin ich – oder die Person auf dem Foto hat zugestimmt, dass ich ihr Gesicht verwende.</label>
+      </div>
+      <button class="btn" id="photoNext" disabled>Weiter</button>
+    </div>
+    <p class="note" style="margin-top:10px">🔒 Alles bleibt auf deinem Handy. Foto, Kamera und Videos werden nirgends hochgeladen.</p>
+  </section>
+
+  <!-- 2: Video -->
+  <section id="s-video" class="hidden">
+    <h1>2. Video zum Reagieren</h1>
+    <p>Speichere das TikTok- oder Instagram-Video vorher in deiner Galerie und wähle es hier aus.</p>
+    <div class="card" style="margin-top:12px; display:flex; flex-direction:column; gap:12px">
+      <label class="pick">
+        <input type="file" id="videoInput" accept="video/*">
+        <b>🎬 Video auswählen</b>
+        Aus deiner Galerie
+      </label>
+      <video id="videoPreview" class="preview hidden" playsinline muted controls></video>
+      <div class="status" id="videoStatus"></div>
+      <div class="row">
+        <button class="btn ghost small" id="videoBack" style="flex:1">Zurück</button>
+        <button class="btn small" id="videoNext" style="flex:2" disabled>Weiter</button>
+      </div>
+    </div>
+    <p class="note" style="margin-top:10px">Nur Videos verwenden, bei denen Reaktionen erlaubt sind. Nenne am besten den Original-Account in deinem Post.</p>
+  </section>
+
+  <!-- 3: Studio -->
+  <section id="s-studio" class="hidden" style="display:flex; flex-direction:column; gap:10px">
+    <div class="stage" id="stage">
+      <canvas id="out"></canvas>
+      <div class="rec hidden" id="recBadge">0:00</div>
+      <div class="facehint hidden" id="faceHint">Gesicht nicht erkannt – schau in die Kamera</div>
+      <div class="overlay" id="countdown"></div>
+    </div>
+    <div class="chips" id="layouts">
+      <button class="chip on" data-l="split">⬒ Geteilt</button>
+      <button class="chip" data-l="bubble">◉ Kreis</button>
+      <button class="chip" data-l="head">🙂 Kopf groß</button>
+    </div>
+    <div class="toggles">
+      <label><input type="checkbox" id="swapOn" checked> Gesicht tauschen</label>
+      <label id="labelOnWrap"><input type="checkbox" id="labelOn" checked> „Face-Swap“-Hinweis</label>
+      <label><input type="checkbox" id="stopAtEnd" checked> Stopp am Videoende</label>
+    </div>
+    <button class="recbtn" id="recBtn" aria-label="Aufnahme starten"></button>
+    <p class="note center" id="studioNote">Tipp: Möglichst frontal in die Kamera schauen und Kopfhörer verwenden, dann wird der Ton des Videos nicht doppelt aufgenommen. Im Kreis-Layout kannst du den Kreis verschieben.</p>
+    <button class="btn ghost small" id="studioBack">Zurück</button>
+  </section>
+
+  <!-- 4: Ergebnis -->
+  <section id="s-result" class="hidden" style="display:flex; flex-direction:column; gap:10px">
+    <h1>4. Fertig! 🎉</h1>
+    <video id="resultVideo" class="preview" playsinline controls style="aspect-ratio:9/16; max-height:58vh; width:auto; margin:0 auto"></video>
+    <button class="btn" id="shareBtn">📤 Teilen (TikTok, Instagram …)</button>
+    <a class="btn ghost" id="saveBtn" download>⬇️ Speichern</a>
+    <button class="btn ghost" id="againBtn">🔁 Neue Aufnahme</button>
+    <p class="note" id="resultNote"></p>
+  </section>
+</main>
+
+<video id="cam" playsinline muted autoplay style="position:fixed;left:-10px;top:-10px;width:2px;height:2px;opacity:0;pointer-events:none"></video>
+
+<script type="module">
+import { FaceLandmarker, FilesetResolver } from "./lib/mediapipe/vision_bundle.mjs"; // @mediapipe/tasks-vision 0.10.14, liegt im Repo
+
+const $ = id => document.getElementById(id);
+const WASM = new URL("lib/mediapipe/wasm", location.href).href.replace(/\/$/, "");
+// Läuft die Seite als iPhone-/Android-App (Capacitor-Hülle)?
+const NATIVE = !!(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform());
+const MODEL = "models/face_landmarker.task";
+const W = 720, H = 1280;
+
+/* Landmark-Gruppen (MediaPipe Face Mesh, 468 Punkte) */
+const FACE_OVAL = [10,338,297,332,284,251,389,356,454,323,361,288,397,365,379,378,400,377,152,148,176,149,150,136,172,58,132,93,234,127,162,21,54,103,67,109];
+const INNER_LIPS = new Set([78,95,88,178,87,14,317,402,318,324,308,415,310,311,312,13,82,81,80,191]);
+const SKIN_SAMPLES = [50,280,151,9,205,425,4,108,337,36,266];
+const N = 468;
+
+const state = {
+  step: 0,
+  mode: "3d",           // "3d" = 3D-Figur, "photo" = Foto-Gesicht
+  fig: "robo",
+  bs: {}, mat: null,    // Mimik-Werte (Blendshapes) und Kopf-Matrix von MediaPipe
+  photo: null,          // { canvas, pts (px), tris, uv, alpha, avg }
+  video: null,          // HTMLVideoElement mit gewähltem Video
+  layout: "split",
+  bubble: { x: W - 200, y: H - 260, r: 170 },
+  lm: null, lmTime: 0, faceSeen: false,
+  gain: [1, 1, 1],
+  recording: false,
+};
+window.FR = state; // für Tests
+
+/* ================= Navigation ================= */
+const SECTIONS = ["s-photo", "s-video", "s-studio", "s-result"];
+function go(step) {
+  state.step = step;
+  SECTIONS.forEach((id, i) => $(id).classList.toggle("hidden", i !== step));
+  [...$("steps").children].forEach((el, i) => el.classList.toggle("on", i <= step));
+  if (step === 2) startStudio(); else stopCameraLoop();
+  if (step === 0 && state.mode === "3d") startFigPreview();
+  window.scrollTo(0, 0);
+}
+
+/* ================= MediaPipe ================= */
+let fileset = null, lmImage = null, lmVideo = null;
+async function makeLandmarker(mode) {
+  fileset = fileset || await FilesetResolver.forVisionTasks(WASM);
+  const opts = d => ({ baseOptions: { modelAssetPath: MODEL, delegate: d }, runningMode: mode, numFaces: 1,
+    outputFaceBlendshapes: mode === "VIDEO", outputFacialTransformationMatrixes: mode === "VIDEO" });
+  try { return await FaceLandmarker.createFromOptions(fileset, opts("GPU")); }
+  catch (e) { console.warn("GPU nicht verfügbar, nutze CPU", e); return await FaceLandmarker.createFromOptions(fileset, opts("CPU")); }
+}
+
+/* ================= Delaunay (Bowyer-Watson) ================= */
+function delaunay(pts) {
+  const n = pts.length;
+  let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+  for (const [x, y] of pts) { minX = Math.min(minX, x); minY = Math.min(minY, y); maxX = Math.max(maxX, x); maxY = Math.max(maxY, y); }
+  const d = Math.max(maxX - minX, maxY - minY) * 20, mx = (minX + maxX) / 2, my = (minY + maxY) / 2;
+  const P = pts.concat([[mx - d, my - d], [mx, my + d], [mx + d, my - d]]);
+  const circ = (a, b, c) => {
+    const [ax, ay] = P[a], [bx, by] = P[b], [cx, cy] = P[c];
+    const D = 2 * (ax * (by - cy) + bx * (cy - ay) + cx * (ay - by)) || 1e-12;
+    const ux = ((ax * ax + ay * ay) * (by - cy) + (bx * bx + by * by) * (cy - ay) + (cx * cx + cy * cy) * (ay - by)) / D;
+    const uy = ((ax * ax + ay * ay) * (cx - bx) + (bx * bx + by * by) * (ax - cx) + (cx * cx + cy * cy) * (bx - ax)) / D;
+    return { a, b, c, x: ux, y: uy, r2: (ax - ux) ** 2 + (ay - uy) ** 2 };
+  };
+  let tris = [circ(n, n + 1, n + 2)];
+  for (let i = 0; i < n; i++) {
+    const [px, py] = P[i];
+    const edges = new Map(), keep = [];
+    for (const t of tris) {
+      if ((px - t.x) ** 2 + (py - t.y) ** 2 < t.r2) {
+        for (const [u, v] of [[t.a, t.b], [t.b, t.c], [t.c, t.a]]) {
+          const k = u < v ? `${u},${v}` : `${v},${u}`;
+          edges.set(k, edges.has(k) ? null : [u, v]);
+        }
+      } else keep.push(t);
+    }
+    for (const e of edges.values()) if (e) keep.push(circ(e[0], e[1], i));
+    tris = keep;
+  }
+  return tris.filter(t => t.a < n && t.b < n && t.c < n).map(t => [t.a, t.b, t.c]);
+}
+
+/* ================= Schritt 1: Foto ================= */
+function sampleAvg(ctx, w, h, pts) {
+  const sum = [0, 0, 0]; let k = 0;
+  for (const i of SKIN_SAMPLES) {
+    const x = Math.round(pts[i][0]), y = Math.round(pts[i][1]);
+    if (x < 1 || y < 1 || x >= w - 1 || y >= h - 1) continue;
+    const d = ctx.getImageData(x - 1, y - 1, 3, 3).data;
+    for (let j = 0; j < d.length; j += 4) { sum[0] += d[j]; sum[1] += d[j + 1]; sum[2] += d[j + 2]; k++; }
+  }
+  return k ? sum.map(s => s / k) : [128, 128, 128];
+}
+
+function distToPolygon(p, poly) {
+  let best = Infinity;
+  for (let i = 0; i < poly.length; i++) {
+    const a = poly[i], b = poly[(i + 1) % poly.length];
+    const dx = b[0] - a[0], dy = b[1] - a[1];
+    let u = ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / (dx * dx + dy * dy || 1);
+    u = Math.max(0, Math.min(1, u));
+    best = Math.min(best, Math.hypot(a[0] + dx * u - p[0], a[1] + dy * u - p[1]));
+  }
+  return best;
+}
+
+let currentPhotoFile = null;
+async function handlePhoto(file) {
+  currentPhotoFile = file;
+  setMode("photo");
+  const st = $("photoStatus");
+  st.className = "status busy"; st.textContent = "Gesicht wird gesucht …";
+  $("photoNext").disabled = true; state.photo = null;
+  try {
+    const img = await createImageBitmap(file, { imageOrientation: "from-image" }).catch(async () => {
+      const el = new Image(); el.src = URL.createObjectURL(file); await el.decode(); return el;
+    });
+    const s = Math.min(1, 1024 / Math.max(img.width, img.height));
+    const c = document.createElement("canvas");
+    c.width = Math.round(img.width * s); c.height = Math.round(img.height * s);
+    const cx = c.getContext("2d", { willReadFrequently: true });
+    cx.drawImage(img, 0, 0, c.width, c.height);
+    lmImage = lmImage || await makeLandmarker("IMAGE");
+    const res = lmImage.detect(c);
+    if (!res.faceLandmarks || !res.faceLandmarks.length) throw new Error("noface");
+    const L = res.faceLandmarks[0];
+    const pts = L.slice(0, N).map((p, i) => [p.x * c.width + (i % 7) * 1e-3, p.y * c.height + (i % 5) * 1e-3]);
+    const tris = delaunay(pts)
+      .filter(([a, b, d]) => !(INNER_LIPS.has(a) && INNER_LIPS.has(b) && INNER_LIPS.has(d)))
+      // einheitliche Drehrichtung: Dreiecke, die sich live umklappen (Kopf gedreht), werden dann weggelassen
+      .map(([a, b, d]) => {
+        const cr = (pts[b][0] - pts[a][0]) * (pts[d][1] - pts[a][1]) - (pts[b][1] - pts[a][1]) * (pts[d][0] - pts[a][0]);
+        return cr < 0 ? [a, d, b] : [a, b, d];
+      });
+    const oval = FACE_OVAL.map(i => pts[i]);
+    const fw = Math.hypot(pts[234][0] - pts[454][0], pts[234][1] - pts[454][1]);
+    const alpha = pts.map(p => Math.min(1, distToPolygon(p, oval) / (0.09 * fw)));
+    FACE_OVAL.forEach(i => (alpha[i] = 0));
+    const uv = pts.map(([x, y]) => [x / c.width, y / c.height]);
+    state.photo = { canvas: c, pts, tris, uv, alpha, avg: sampleAvg(cx, c.width, c.height, pts) };
+    drawPhotoPreview();
+    st.className = "status ok"; st.textContent = `✓ Gesicht erkannt (${tris.length} Dreiecke)`;
+    uploadPhotoTexture();
+  } catch (e) {
+    console.warn(e);
+    st.className = "status err";
+    st.textContent = e.message === "noface" ? "Kein Gesicht gefunden – bitte Foto von vorne, gut beleuchtet." : "Foto konnte nicht geladen werden.";
+    $("photoPreview").classList.add("hidden");
+  }
+  refreshPhotoNext();
+}
+
+function drawPhotoPreview() {
+  const { canvas: c, pts, tris } = state.photo, pv = $("photoPreview");
+  pv.width = c.width; pv.height = c.height;
+  const g = pv.getContext("2d");
+  g.drawImage(c, 0, 0);
+  g.strokeStyle = "rgba(54,224,200,0.55)"; g.lineWidth = Math.max(0.6, c.width / 900);
+  g.beginPath();
+  for (const [a, b, d] of tris) { g.moveTo(...pts[a]); g.lineTo(...pts[b]); g.lineTo(...pts[d]); g.closePath(); }
+  g.stroke();
+  pv.classList.remove("hidden");
+}
+function refreshPhotoNext() {
+  $("photoNext").disabled = state.mode === "3d" ? !(av && av.cur) : !(state.photo && $("consent").checked);
+}
+
+$("photoInput").onchange = e => e.target.files[0] && handlePhoto(e.target.files[0]);
+$("consent").onchange = refreshPhotoNext;
+$("photoNext").onclick = () => { if (state.mode === "photo") rememberPhoto(currentPhotoFile); go(state.video && state.video.videoWidth ? 2 : 1); };
+
+/* ================= Schritt 2: Video ================= */
+const srcVideo = document.createElement("video");
+srcVideo.playsInline = true; srcVideo.preload = "auto"; srcVideo.crossOrigin = "anonymous";
+srcVideo.style.cssText = "position:fixed;left:-10px;top:-10px;width:2px;height:2px;opacity:0;pointer-events:none";
+document.body.appendChild(srcVideo);
+let videoUrl = null;
+$("videoInput").onchange = e => e.target.files[0] && loadVideo(e.target.files[0]);
+function loadVideo(f) {
+  if (videoUrl) URL.revokeObjectURL(videoUrl);
+  videoUrl = URL.createObjectURL(f);
+  const st = $("videoStatus"); st.className = "status busy"; st.textContent = "Video wird geladen …";
+  $("videoPreview").src = videoUrl; $("videoPreview").classList.remove("hidden");
+  srcVideo.src = videoUrl;
+  srcVideo.onloadeddata = () => {
+    state.video = srcVideo;
+    st.className = "status ok"; st.textContent = `✓ ${Math.round(srcVideo.duration)} s · ${srcVideo.videoWidth}×${srcVideo.videoHeight}`;
+    $("videoNext").disabled = false;
+    srcVideo.currentTime = Math.min(0.1, srcVideo.duration / 2);
+  };
+  srcVideo.onerror = () => { st.className = "status err"; st.textContent = "Dieses Video kann der Browser nicht abspielen."; $("videoNext").disabled = true; };
+}
+$("videoBack").onclick = () => go(0);
+$("videoNext").onclick = () => go(2);
+
+/* ================= WebGL: Foto-Gesicht auf Live-Gesicht ================= */
+const glCanvas = document.createElement("canvas");
+const gl = glCanvas.getContext("webgl", { premultipliedAlpha: true, alpha: true });
+let glProg, bufPos, bufUv, bufA, bufIdx, tex, uGain, nIdx = 0;
+function initGL() {
+  const sh = (type, src) => { const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s);
+    if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s)); return s; };
+  glProg = gl.createProgram();
+  gl.attachShader(glProg, sh(gl.VERTEX_SHADER, `attribute vec2 aPos; attribute vec2 aUv; attribute float aA;
+    varying vec2 vUv; varying float vA;
+    void main(){ vUv = aUv; vA = aA; gl_Position = vec4(aPos.x * 2.0 - 1.0, 1.0 - aPos.y * 2.0, 0.0, 1.0); }`));
+  gl.attachShader(glProg, sh(gl.FRAGMENT_SHADER, `precision mediump float;
+    uniform sampler2D uTex; uniform vec3 uGain; varying vec2 vUv; varying float vA;
+    void main(){ vec4 c = texture2D(uTex, vUv); vec3 rgb = clamp(c.rgb * uGain, 0.0, 1.0);
+      float a = vA * vA * (3.0 - 2.0 * vA); gl_FragColor = vec4(rgb * a, a); }`));
+  gl.linkProgram(glProg); gl.useProgram(glProg);
+  bufPos = gl.createBuffer(); bufUv = gl.createBuffer(); bufA = gl.createBuffer(); bufIdx = gl.createBuffer();
+  tex = gl.createTexture();
+  uGain = gl.getUniformLocation(glProg, "uGain");
+  gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+  // Bildschirm-y ist gespiegelt ⇒ Foto-Dreiecke sind im Clip-Raum im Uhrzeigersinn; umgeklappte werden verworfen
+  gl.enable(gl.CULL_FACE); gl.frontFace(gl.CW); gl.cullFace(gl.BACK);
+}
+function attrib(name, buf, size) {
+  const loc = gl.getAttribLocation(glProg, name);
+  gl.bindBuffer(gl.ARRAY_BUFFER, buf); gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc, size, gl.FLOAT, false, 0, 0);
+}
+function uploadPhotoTexture() {
+  if (!gl) return;
+  if (!glProg) initGL();
+  const p = state.photo;
+  gl.bindTexture(gl.TEXTURE_2D, tex);
+  gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, p.canvas);
+  for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]])
+    gl.texParameteri(gl.TEXTURE_2D, k, v);
+  gl.bindBuffer(gl.ARRAY_BUFFER, bufUv); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(p.uv.flat()), gl.STATIC_DRAW);
+  gl.bindBuffer(gl.ARRAY_BUFFER, bufA); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(p.alpha), gl.STATIC_DRAW);
+  gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, bufIdx); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint16Array(p.tris.flat()), gl.STATIC_DRAW);
+  nIdx = p.tris.length * 3;
+}
+const posArr = new Float32Array(N * 2);
+function renderFace(vw, vh) {
+  if (glCanvas.width !== vw || glCanvas.height !== vh) { glCanvas.width = vw; glCanvas.height = vh; }
+  gl.viewport(0, 0, vw, vh);
+  gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT);
+  for (let i = 0; i < N; i++) { posArr[i * 2] = state.lm[i][0]; posArr[i * 2 + 1] = state.lm[i][1]; }
+  gl.useProgram(glProg);
+  gl.bindBuffer(gl.ARRAY_BUFFER, bufPos); gl.bufferData(gl.ARRAY_BUFFER, posArr, gl.DYNAMIC_DRAW);
+  attrib("aPos", bufPos, 2); attrib("aUv", bufUv, 2); attrib("aA", bufA, 1);
+  gl.uniform3fv(uGain, state.gain);
+  gl.bindTexture(gl.TEXTURE_2D, tex);
+  gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, bufIdx);
+  gl.drawElements(gl.TRIANGLES, nIdx, gl.UNSIGNED_SHORT, 0);
+}
+
+/* ================= 3D-Figuren ================= */
+// Die Köpfe werden im Code aus Grundformen gebaut (keine Modell-Dateien). Maßeinheit: 1 = Gesichtsbreite (Ohr zu Ohr),
+// Ursprung = Mitte zwischen den Ohren, +z zeigt zur Kamera, +x ist die linke Seite der Person.
+const FIGURES = [{ id: "robo", name: "🤖 Robo" }, { id: "alien", name: "👽 Alien" }, { id: "kater", name: "🐱 Kater" }, { id: "eigen", name: "✏️ Eigene" }];
+// Baukasten für die eigene Figur: [Schlüssel, Beschriftung, [[Wert, Name], …]]
+const CUSTOM_OPTS = [
+  ["head", "Kopf", [["rund", "Rund"], ["eckig", "Eckig"], ["ei", "Ei"], ["birne", "Birne"]]],
+  ["eyes", "Augen", [["rund", "Rund"], ["gross", "Groß"], ["katze", "Katze"], ["leucht", "Leucht"]]],
+  ["ears", "Ohren", [["keine", "Keine"], ["katze", "Katze"], ["baer", "Bär"], ["elf", "Elf"], ["bolzen", "Bolzen"]]],
+  ["nose", "Nase", [["keine", "Keine"], ["knopf", "Knopf"], ["schnauze", "Schnauze"]]],
+  ["extra", "Extra", [["keine", "Keins"], ["antenne", "Antenne"], ["hoerner", "Hörner"], ["haare", "Haare"]]],
+];
+const CUSTOM_COLORS = [["skin", "Haut"], ["eyeColor", "Augen"], ["accent", "Akzent"]];
+const CUSTOM_DEFAULT = { head: "rund", eyes: "rund", ears: "baer", nose: "schnauze", extra: "keine", skin: "#b98556", eyeColor: "#3aa0ff", accent: "#ff8fa3" };
+function loadCustom() {
+  const c = { ...CUSTOM_DEFAULT };
+  try {
+    const saved = JSON.parse(localStorage.getItem("fr-custom") || "{}");
+    for (const [k, , opts] of CUSTOM_OPTS) if (opts.some(o => o[0] === saved[k])) c[k] = saved[k];
+    for (const [k] of CUSTOM_COLORS) if (/^#[0-9a-f]{6}$/i.test(saved[k])) c[k] = saved[k];
+  } catch {}
+  return c;
+}
+state.custom = loadCustom();
+let T = null, av = null, avLoading = null;
+function loadAvatar() {
+  return (avLoading = avLoading || (async () => {
+    T = await import("./lib/three.module.min.js");
+    const canvas = document.createElement("canvas");
+    const renderer = new T.WebGLRenderer({ canvas, alpha: true, antialias: true });
+    renderer.setClearColor(0x000000, 0);
+    const scene = new T.Scene();
+    scene.add(new T.HemisphereLight(0xffffff, 0x50506a, 1.9));
+    const sun = new T.DirectionalLight(0xffffff, 1.9); sun.position.set(0.5, 0.8, 1); scene.add(sun);
+    // Kamera ohne Perspektive in Bildpunkten: die Figur wird direkt an die Stelle des Gesichts im Kamerabild gesetzt
+    const camera = new T.OrthographicCamera(0, 1, 1, 0, -4000, 4000);
+    av = { canvas, renderer, scene, camera, figs: {}, cur: null, quat: new T.Quaternion(), fresh: true,
+      m: new T.Matrix4(), q: new T.Quaternion(), v: new T.Vector3(), s: new T.Vector3() };
+    return av;
+  })());
+}
+
+function buildFigure(id, cfg) {
+  const g = new T.Group();
+  const mat = (color, o = {}) => new T.MeshStandardMaterial({ color, roughness: 0.6, ...o });
+  const glow = color => new T.MeshStandardMaterial({ color: 0x000000, emissive: color, emissiveIntensity: 1 });
+  const S = new T.SphereGeometry(1, 48, 32), C = new T.CylinderGeometry(1, 1, 1, 24), K = new T.ConeGeometry(1, 1, 24), B = new T.BoxGeometry(1, 1, 1);
+  const add = (geo, m, pos, scl = [1, 1, 1], rot = [0, 0, 0], parent = g) => {
+    const me = new T.Mesh(geo, m); me.position.set(...pos); me.scale.set(...scl); me.rotation.set(...rot); parent.add(me); return me;
+  };
+  // Kugel verformen (z. B. zu einem abgerundeten Würfel)
+  const shaped = (fn, normalFn) => {
+    const geo = S.clone(), p = geo.attributes.position, n = geo.attributes.normal, v = new T.Vector3();
+    for (let i = 0; i < p.count; i++) {
+      v.fromBufferAttribute(p, i); fn(v); p.setXYZ(i, v.x, v.y, v.z);
+      if (normalFn) { v.fromBufferAttribute(n, i); normalFn(v); v.normalize(); n.setXYZ(i, v.x, v.y, v.z); }
+    }
+    return geo;
+  };
+  const pw = (x, e) => Math.sign(x) * Math.abs(x) ** e;
+  const rig = { g, eyes: [], pupils: [], brows: [], mouth: null, mouthParts: [], my: 0, open: 4 };
+  const dark = mat(0x15151d, { roughness: 0.35 });
+  // Index 0 = rechtes Auge der Person (−x), Index 1 = linkes (+x)
+  const eyes = (x, y, z, r, tall, m, tilt = 0, pupil = null) => {
+    for (const s of [-1, 1]) {
+      const e = new T.Group(); e.position.set(s * x, y, z); e.rotation.z = -s * tilt; g.add(e);
+      add(S, m, [0, 0, 0], [r, r * tall, r * 0.5], [0, 0, 0], e);
+      let pu = null;
+      if (pupil) { pu = add(S, pupil.m, [pupil.x || 0, pupil.y || 0, r * 0.42], [pupil.w, pupil.h, r * 0.2], [0, 0, 0], e); pu.userData = { x: pu.position.x, y: pu.position.y, r };
+        if (pupil.dot) add(S, dark, [0, 0, 0.6], [0.5, 0.5, 0.6], [0, 0, 0], pu); }
+      rig.eyes.push(e); rig.pupils.push(pu);
+    }
+  };
+  const mouth = (y, z, w, h, m, open) => {
+    const mg = new T.Group(); mg.position.set(0, y, z); g.add(mg);
+    rig.mouth = mg; rig.my = y; rig.open = open;
+    for (const s of [-1, 1]) { const pv = new T.Group(); mg.add(pv); add(S, m, [s * w * 0.45, 0, 0], [w * 0.6, h, 0.04], [0, 0, 0], pv); pv.userData.s = s; rig.mouthParts.push(pv); }
+  };
+  const brows = (x, y, z, w, m) => {
+    for (const s of [-1, 1]) { const b = add(B, m, [s * x, y, z], [w, 0.035, 0.03]); b.userData = { y, s }; rig.brows.push(b); }
+  };
+
+  if (id === "robo") {
+    const metal = mat(0xc3ccd9, { roughness: 0.38, metalness: 0.25 }), cyan = glow(0x45f0ff), orange = mat(0xff8a3d, { roughness: 0.45 });
+    const box = shaped(v => v.set(pw(v.x, 0.42), pw(v.y, 0.42), pw(v.z, 0.42)), v => v.set(pw(v.x, 1.58), pw(v.y, 1.58), pw(v.z, 1.58)));
+    add(box, metal, [0, 0.06, -0.05], [0.64, 0.8, 0.68]);
+    add(box, dark, [0, 0.08, 0.5], [0.52, 0.52, 0.16]);                      // Bildschirm
+    eyes(0.23, 0.2, 0.655, 0.13, 1, cyan);
+    brows(0.23, 0.42, 0.655, 0.2, cyan);
+    mouth(-0.2, 0.66, 0.26, 0.035, cyan, 5);
+    for (const s of [-1, 1]) add(C, orange, [s * 0.68, 0.06, -0.05], [0.16, 0.1, 0.16], [0, 0, Math.PI / 2]); // Ohren
+    add(C, metal, [0, 0.98, -0.05], [0.03, 0.26, 0.03]);                     // Antenne
+    add(S, glow(0xff4060), [0, 1.14, -0.05], [0.075, 0.075, 0.075]);
+  } else if (id === "alien") {
+    const skin = mat(0x7ddc6c, { roughness: 0.5 }), eyeM = mat(0x0b0b10, { roughness: 0.08 });
+    const head = shaped(v => { const k = 1 + 0.3 * v.y; v.x *= k; v.z *= 1 + 0.18 * v.y; });
+    add(head, skin, [0, 0.12, -0.08], [0.6, 0.9, 0.68]);
+    eyes(0.26, 0.14, 0.5, 0.2, 1.4, eyeM, 0.5, { m: mat(0xffffff, { emissive: 0xffffff, emissiveIntensity: 0.6 }), w: 0.035, h: 0.035, x: 0.04, y: 0.1 });
+    mouth(-0.5, 0.4, 0.15, 0.022, mat(0x1c4a1c), 6);
+    for (const s of [-1, 1]) {
+      add(S, mat(0x2f7a2c), [s * 0.045, -0.2, 0.52], [0.016, 0.03, 0.02]);  // Nasenlöcher
+      add(C, skin, [s * 0.26, 1.12, -0.08], [0.022, 0.3, 0.022], [0, 0, -s * 0.35]);
+      add(S, glow(0xd8ff5a), [s * 0.32, 1.28, -0.08], [0.06, 0.06, 0.06]);
+    }
+  } else if (id === "eigen") {
+    const c = cfg, skin = mat(c.skin), acc = mat(c.accent, { roughness: 0.5 }), white = mat(0xfff6ea, { roughness: 0.8 });
+    // Teile werden per Strahl auf die Kopfoberfläche gesetzt, damit sie bei jeder Kopfform richtig sitzen
+    const rc = new T.Raycaster();
+    const hit = (o, d) => { g.updateMatrixWorld(true); rc.set(new T.Vector3(...o), new T.Vector3(...d)); const h = rc.intersectObject(g, true)[0]; return h ? h.point : new T.Vector3(o[0] && 0.6, o[1] && 0.8, o[2] && 0.6); };
+    const front = (x, y) => hit([x, y, 5], [0, 0, -1]).z, top = x => hit([x, 5, -0.05], [0, -1, 0]).y, sideX = y => hit([5, y, -0.05], [-1, 0, 0]).x;
+    const heads = {
+      rund: () => [S, [0.7, 0.78, 0.7]],
+      eckig: () => [shaped(v => v.set(pw(v.x, 0.42), pw(v.y, 0.42), pw(v.z, 0.42)), v => v.set(pw(v.x, 1.58), pw(v.y, 1.58), pw(v.z, 1.58))), [0.64, 0.8, 0.68]],
+      ei: () => [shaped(v => { v.x *= 1 + 0.3 * v.y; v.z *= 1 + 0.18 * v.y; }), [0.6, 0.88, 0.68]],
+      birne: () => [shaped(v => { v.x *= 1 - 0.25 * v.y; v.z *= 1 - 0.12 * v.y; }), [0.68, 0.8, 0.7]],
+    };
+    const [hg, hs] = (heads[c.head] || heads.rund)();
+    add(hg, skin, [0, 0.06, -0.05], hs);
+    // Extras oben
+    const y0 = top(0);
+    if (c.extra === "antenne") { add(C, mat(0xc3ccd9, { roughness: 0.4 }), [0, y0 + 0.12, -0.05], [0.03, 0.26, 0.03]); add(S, glow(c.accent), [0, y0 + 0.29, -0.05], [0.075, 0.075, 0.075]); }
+    else if (c.extra === "hoerner") for (const s of [-1, 1]) add(K, acc, [s * 0.27, top(0.25) + 0.12, -0.05], [0.09, 0.36, 0.09], [0, 0, -s * 0.3]);
+    else if (c.extra === "haare") { for (const k of [-2, -1, 0, 1, 2]) add(S, acc, [k * 0.13, top(k * 0.13) + 0.02, 0.04], [0.14, 0.13, 0.2], [0, 0, -k * 0.2]); add(S, acc, [0.04, y0 + 0.12, 0.02], [0.1, 0.14, 0.12], [0, 0, -0.4]); }
+    // Ohren
+    for (const s of [-1, 1]) {
+      if (c.ears === "katze") { const y = top(0.42); add(K, skin, [s * 0.45, y + 0.1, -0.05], [0.25, 0.46, 0.14], [0, 0, -s * 0.35]); add(K, acc, [s * 0.45, y + 0.07, 0], [0.15, 0.3, 0.1], [0, 0, -s * 0.35]); }
+      else if (c.ears === "baer") { const y = top(0.46); add(S, skin, [s * 0.5, y + 0.06, -0.05], [0.21, 0.21, 0.1]); add(S, acc, [s * 0.5, y + 0.06, 0.0], [0.13, 0.13, 0.08]); }
+      else if (c.ears === "elf") add(K, skin, [s * (sideX(0.1) + 0.15), 0.24, -0.05], [0.11, 0.5, 0.05], [0, 0, -s * 1.05]);
+      else if (c.ears === "bolzen") add(C, acc, [s * (sideX(0.06) + 0.02), 0.06, -0.05], [0.16, 0.1, 0.16], [0, 0, Math.PI / 2]);
+    }
+    // Augen (vor der Nase setzen, damit die Schnauze den Strahl nicht stört)
+    const ex = 0.25, ey = 0.18, ez = r => front(ex, ey) - r * 0.12, eyeM = mat(c.eyeColor, { roughness: 0.3 });
+    if (c.eyes === "gross") eyes(ex + 0.01, ey - 0.03, ez(0.2), 0.2, 1.35, mat(c.eyeColor, { roughness: 0.08 }), 0.45, { m: mat(0xffffff, { emissive: 0xffffff, emissiveIntensity: 0.6 }), w: 0.035, h: 0.035, x: 0.04, y: 0.1 });
+    else if (c.eyes === "katze") eyes(ex, ey, ez(0.15), 0.15, 1.05, eyeM, 0.12, { m: dark, w: 0.045, h: 0.125 });
+    else if (c.eyes === "leucht") eyes(ex, ey, ez(0.13) + 0.03, 0.13, 1, glow(c.eyeColor));
+    else eyes(ex, ey, ez(0.14), 0.14, 1, white, 0, { m: eyeM, w: 0.075, h: 0.075, dot: true });
+    if (c.eyes !== "gross") brows(ex, ey + 0.25, front(ex, ey + 0.25) + 0.015, 0.2, c.eyes === "leucht" ? glow(c.eyeColor) : dark);
+    // Nase und Mund
+    if (c.nose === "schnauze") { const z = front(0.13, -0.26) - 0.06; for (const s of [-1, 1]) add(S, white, [s * 0.13, -0.26, z], [0.2, 0.16, 0.17]); add(S, acc, [0, -0.15, front(0, -0.15)], [0.065, 0.045, 0.04]); }
+    else if (c.nose === "knopf") add(S, acc, [0, -0.08, front(0, -0.08)], [0.07, 0.055, 0.06]);
+    const my = c.nose === "schnauze" ? -0.37 : -0.4;
+    mouth(my, front(0, my), 0.17, 0.024, mat(0x4a1a1a), 6);
+  } else {
+    const fur = mat(0xf39a4b, { roughness: 0.75 }), white = mat(0xfff6ea, { roughness: 0.8 }), pink = mat(0xff8fa3), stripe = mat(0xc96f25, { roughness: 0.75 });
+    add(S, fur, [0, 0.06, -0.05], [0.73, 0.74, 0.7]);
+    for (const s of [-1, 1]) {
+      add(K, fur, [s * 0.45, 0.82, -0.05], [0.25, 0.46, 0.14], [0, 0, -s * 0.35]);     // Ohren
+      add(K, pink, [s * 0.45, 0.79, 0.0], [0.15, 0.3, 0.1], [0, 0, -s * 0.35]);
+      add(S, white, [s * 0.14, -0.24, 0.52], [0.2, 0.16, 0.17]);                       // Schnauze
+      for (const k of [-1, 0, 1]) add(C, white, [s * 0.52, -0.22 + k * 0.05, 0.5], [0.007, 0.42, 0.007], [0, 0, Math.PI / 2 - s * k * 0.16]); // Schnurrhaare
+    }
+    for (const k of [-1, 0, 1]) add(S, stripe, [k * 0.16, 0.72 - Math.abs(k) * 0.05, 0.22 - Math.abs(k) * 0.03], [0.04, 0.15, 0.12], [-0.6, 0, -k * 0.25]); // Stirnstreifen
+    add(S, pink, [0, -0.13, 0.68], [0.065, 0.045, 0.04]);                              // Nase
+    eyes(0.27, 0.2, 0.55, 0.15, 1.05, mat(0xd9ef6a, { roughness: 0.3 }), 0.12, { m: dark, w: 0.045, h: 0.125 });
+    mouth(-0.34, 0.6, 0.15, 0.022, mat(0x5a1f1f), 6);
+  }
+  return rig;
+}
+
+// Mimik übertragen: bs = MediaPipe-Blendshapes (Name → 0…1)
+function poseFigure(f, bs) {
+  const b = n => bs[n] || 0, cl = x => Math.max(0, Math.min(1, x));
+  const blink = [b("eyeBlinkRight"), b("eyeBlinkLeft")], wide = [b("eyeWideRight"), b("eyeWideLeft")];
+  const lookX = (b("eyeLookOutLeft") + b("eyeLookInRight") - b("eyeLookInLeft") - b("eyeLookOutRight")) / 2;
+  const lookY = (b("eyeLookUpLeft") + b("eyeLookUpRight") - b("eyeLookDownLeft") - b("eyeLookDownRight")) / 2;
+  f.eyes.forEach((e, i) => {
+    e.scale.y = Math.max(0.07, 1 - cl((blink[i] - 0.18) / 0.4)) * (1 + 0.25 * wide[i]);
+    const p = f.pupils[i]; if (p) { p.position.x = p.userData.x + lookX * p.userData.r * 0.45; p.position.y = p.userData.y + lookY * p.userData.r * 0.4; }
+  });
+  const side = ["Right", "Left"];
+  f.brows.forEach((br, i) => {
+    const down = b("browDown" + side[i]), up = b("browInnerUp") * 0.6 + b("browOuterUp" + side[i]) * 0.6;
+    br.position.y = br.userData.y + (up - down) * 0.08;
+    br.rotation.z = br.userData.s * (down * 0.45 - b("browInnerUp") * 0.3);
+  });
+  if (f.mouth) {
+    const jaw = cl(b("jawOpen") * 1.3), pucker = Math.max(b("mouthPucker"), b("mouthFunnel"));
+    const smile = (b("mouthSmileLeft") + b("mouthSmileRight")) / 2 - (b("mouthFrownLeft") + b("mouthFrownRight")) / 2;
+    f.mouth.scale.set(1 + 0.4 * Math.max(0, smile) - 0.4 * pucker, 1 + jaw * f.open, 1);
+    f.mouth.position.y = f.my - jaw * 0.07;
+    for (const pv of f.mouthParts) pv.rotation.z = pv.userData.s * smile * 0.55;
+  }
+}
+
+// Figur an die Stelle des Gesichts im Kamerabild setzen (Position/Größe aus den Gesichtspunkten, Drehung aus der Kopf-Matrix)
+function renderFigure(vw, vh) {
+  const a = av, f = a.cur, L = state.lm;
+  if (a.canvas.width !== vw || a.canvas.height !== vh) a.renderer.setSize(vw, vh, false);
+  a.camera.right = vw; a.camera.top = vh; a.camera.updateProjectionMatrix();
+  a.m.fromArray(state.mat).decompose(a.v, a.q, a.s);
+  if (a.fresh) { a.quat.copy(a.q); a.fresh = false; } else a.quat.slerp(a.q, 0.55);
+  const p = L[234], q = L[454];
+  const fw = Math.hypot((q[0] - p[0]) * vw, (q[1] - p[1]) * vh, (q[2] - p[2]) * vw);
+  f.g.position.set((p[0] + q[0]) / 2 * vw, vh - (p[1] + q[1]) / 2 * vh, 0);
+  f.g.scale.setScalar(fw); f.g.quaternion.copy(a.quat);
+  poseFigure(f, state.bs);
+  a.renderer.render(a.scene, a.camera);
+}
+
+// Vorschau in Schritt 1: Figur wippt, blinzelt und spricht von selbst
+let figPrevOn = false;
+function startFigPreview() { if (!figPrevOn) { figPrevOn = true; requestAnimationFrame(figPreviewLoop); } }
+function figPreviewLoop(t) {
+  if (state.step !== 0 || state.mode !== "3d") { figPrevOn = false; return; }
+  if (av && av.cur) {
+    const pv = $("figPreview"), n = pv.width, a = av, f = a.cur, s = t / 1000;
+    if (a.canvas.width !== n || a.canvas.height !== n) a.renderer.setSize(n, n, false);
+    a.camera.right = n; a.camera.top = n; a.camera.updateProjectionMatrix();
+    f.g.position.set(n / 2, n * 0.44, 0); f.g.scale.setScalar(n * 0.4);
+    f.g.rotation.set(Math.sin(s * 0.9) * 0.12, Math.sin(s * 0.6) * 0.5, Math.sin(s * 0.7) * 0.06);
+    const blink = s % 3.2 < 0.14 ? 1 : 0, smile = 0.5 + 0.5 * Math.sin(s * 0.8);
+    poseFigure(f, { eyeBlinkLeft: blink, eyeBlinkRight: blink, jawOpen: Math.max(0, Math.sin(s * 2.3)) * 0.5,
+      mouthSmileLeft: smile, mouthSmileRight: smile, browInnerUp: Math.max(0, Math.sin(s * 1.1)) });
+    a.renderer.render(a.scene, a.camera);
+    const c = pv.getContext("2d"); c.clearRect(0, 0, n, n); c.drawImage(a.canvas, 0, 0);
+    a.fresh = true;
+  }
+  requestAnimationFrame(figPreviewLoop);
+}
+
+async function selectFigure(id) {
+  state.fig = id; try { localStorage.setItem("fr-fig", id); } catch {}
+  [...$("figs").children].forEach(c => c.classList.toggle("on", c.dataset.f === id));
+  const st = $("figStatus");
+  $("figEditor").classList.toggle("hidden", id !== "eigen"); $("figPreview").classList.toggle("small", id === "eigen");
+  try {
+    const a = await loadAvatar();
+    if (a.cur) a.scene.remove(a.cur.g);
+    a.cur = a.figs[state.fig] = a.figs[state.fig] || buildFigure(state.fig, state.custom);
+    a.scene.add(a.cur.g);
+    st.className = "status ok"; st.textContent = "✓ Figur bereit – sie macht später deine Kopfbewegung und Mimik mit";
+  } catch (e) {
+    console.warn(e);
+    st.className = "status err"; st.textContent = "Die 3D-Figur konnte nicht geladen werden. Nutze stattdessen das Foto-Gesicht.";
+  }
+  refreshPhotoNext();
+}
+// Baukasten: Auswahl zeichnen, Änderungen speichern und die eigene Figur neu bauen
+function renderEditor() {
+  const c = state.custom;
+  $("figEditor").innerHTML = CUSTOM_OPTS.map(([k, label, opts]) => `<div class="edrow"><span>${label}</span><div class="chips">${
+    opts.map(([v, n]) => `<button class="chip mini${c[k] === v ? " on" : ""}" data-k="${k}" data-v="${v}">${n}</button>`).join("")}</div></div>`).join("") +
+    `<div class="edrow"><span>Farben</span><div class="colors">${CUSTOM_COLORS.map(([k, n]) => `<label>${n}<input type="color" data-k="${k}" value="${c[k]}"></label>`).join("")}</div></div>` +
+    `<button class="btn ghost small" id="figRandom">🎲 Zufall</button>`;
+}
+function rebuildCustom() {
+  try { localStorage.setItem("fr-custom", JSON.stringify(state.custom)); } catch {}
+  if (av && av.figs.eigen) {
+    const old = av.figs.eigen; delete av.figs.eigen;
+    av.scene.remove(old.g); if (av.cur === old) av.cur = null;
+    old.g.traverse(o => { if (o.geometry) o.geometry.dispose(); if (o.material) o.material.dispose(); });
+  }
+  return selectFigure("eigen");
+}
+$("figEditor").onclick = e => {
+  const b = e.target.closest("button"); if (!b) return;
+  if (b.id === "figRandom") {
+    const pick = a => a[Math.floor(Math.random() * a.length)], hex = () => "#" + [0, 1, 2].map(() => (40 + Math.floor(Math.random() * 216)).toString(16).padStart(2, "0")).join("");
+    for (const [k, , opts] of CUSTOM_OPTS) state.custom[k] = pick(opts)[0];
+    for (const [k] of CUSTOM_COLORS) state.custom[k] = hex();
+  } else state.custom[b.dataset.k] = b.dataset.v;
+  renderEditor(); rebuildCustom();
+};
+// Farbwähler: Editor nicht neu zeichnen, sonst schließt sich der Farbwähler beim Ziehen
+$("figEditor").oninput = e => { if (e.target.type === "color") { state.custom[e.target.dataset.k] = e.target.value; rebuildCustom(); } };
+renderEditor();
+
+function setMode(m) {
+  state.mode = m; try { localStorage.setItem("fr-mode", m); } catch {}
+  [...$("modes").children].forEach(c => c.classList.toggle("on", c.dataset.m === m));
+  $("p-3d").classList.toggle("hidden", m !== "3d"); $("p-photo").classList.toggle("hidden", m !== "photo");
+  if (m === "3d") { selectFigure(state.fig); if (state.step === 0) startFigPreview(); }
+  refreshPhotoNext();
+}
+$("figs").innerHTML = FIGURES.map(f => `<button class="chip" data-f="${f.id}">${f.name}</button>`).join("");
+$("figs").onclick = e => { const b = e.target.closest(".chip"); if (b) selectFigure(b.dataset.f); };
+$("modes").onclick = e => { const b = e.target.closest(".chip"); if (b) setMode(b.dataset.m); };
+
+/* ================= Schritt 3: Studio ================= */
+const cam = $("cam"), out = $("out"), octx = out.getContext("2d");
+out.width = W; out.height = H;
+const camLayer = document.createElement("canvas"), clx = camLayer.getContext("2d");
+const headLayer = document.createElement("canvas"), hlx = headLayer.getContext("2d");
+const sampler = document.createElement("canvas"), sctx = sampler.getContext("2d", { willReadFrequently: true });
+let camStream = null, loopOn = false, lastCamT = -1, frameNo = 0;
+
+async function startStudio() {
+  $("labelOnWrap").classList.toggle("hidden", state.mode !== "photo");
+  if (!camStream) {
+    try {
+      camStream = await navigator.mediaDevices.getUserMedia({
+        video: { facingMode: "user", width: { ideal: 1280 }, height: { ideal: 720 } },
+        audio: { echoCancellation: true, noiseSuppression: true },
+      });
+    } catch (e) {
+      console.warn(e);
+      $("studioNote").textContent = "Kein Zugriff auf Kamera/Mikrofon. Bitte in den Browser-Einstellungen erlauben und die Seite neu laden.";
+      return;
+    }
+    cam.srcObject = camStream;
+    await cam.play().catch(() => {});
+  }
+  lmVideo = lmVideo || await makeLandmarker("VIDEO");
+  if (!loopOn) { loopOn = true; requestAnimationFrame(loop); }
+}
+function stopCameraLoop() { loopOn = false; }
+
+function detect() {
+  if (!cam.videoWidth || cam.currentTime === lastCamT) return;
+  lastCamT = cam.currentTime;
+  const res = lmVideo.detectForVideo(cam, performance.now());
+  const L = res.faceLandmarks && res.faceLandmarks[0];
+  if (!L) { if (performance.now() - state.lmTime > 400) state.faceSeen = false; return; }
+  const cur = L.slice(0, N).map(p => [p.x, p.y, p.z]);
+  const M = res.facialTransformationMatrixes && res.facialTransformationMatrixes[0];
+  if (M) state.mat = M.data;
+  const B = res.faceBlendshapes && res.faceBlendshapes[0];
+  if (B) for (const c of B.categories) state.bs[c.categoryName] = (state.bs[c.categoryName] || 0) * 0.45 + c.score * 0.55;
+  if (!state.lm || !state.faceSeen) state.lm = cur;
+  else {
+    // adaptive Glättung: ruhig wenn still, schnell bei Bewegung
+    let move = 0;
+    for (const i of [1, 152, 234, 454]) move += Math.hypot(cur[i][0] - state.lm[i][0], cur[i][1] - state.lm[i][1]);
+    const k = Math.min(0.9, 0.35 + move * 12);
+    for (let i = 0; i < N; i++) { state.lm[i][0] += (cur[i][0] - state.lm[i][0]) * k; state.lm[i][1] += (cur[i][1] - state.lm[i][1]) * k; state.lm[i][2] += (cur[i][2] - state.lm[i][2]) * k; }
+  }
+  state.faceSeen = true; state.lmTime = performance.now();
+}
+
+function updateGain(vw, vh) {
+  if (state.mode !== "photo" || !state.photo || !state.lm || frameNo % 15) return;
+  const sw = 160, sh = Math.round(160 * vh / vw);
+  sampler.width = sw; sampler.height = sh;
+  sctx.drawImage(cam, 0, 0, sw, sh);
+  const camAvg = sampleAvg(sctx, sw, sh, state.lm.map(([x, y]) => [x * sw, y * sh]));
+  const target = camAvg.map((c, i) => Math.max(0.65, Math.min(1.5, c / Math.max(1, state.photo.avg[i]))));
+  // nur zu 70 % anpassen, sonst verliert das Foto seinen Charakter
+  state.gain = state.gain.map((g, i) => g + ((1 + (target[i] - 1) * 0.7) - g) * 0.3);
+}
+
+function faceBox(vw, vh) {
+  if (!state.lm) return { cx: vw / 2, cy: vh / 2, w: vw * 0.35, h: vh * 0.5 };
+  let x0 = 1, y0 = 1, x1 = 0, y1 = 0;
+  for (const i of FACE_OVAL) { const [x, y] = state.lm[i]; x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y); }
+  return { cx: (x0 + x1) / 2 * vw, cy: (y0 + y1) / 2 * vh, w: (x1 - x0) * vw, h: (y1 - y0) * vh };
+}
+
+function cover(sw, sh, dw, dh, fx = 0.5, fy = 0.5) {
+  const s = Math.max(dw / sw, dh / sh), cw = dw / s, ch = dh / s;
+  return [Math.max(0, Math.min(sw - cw, fx * sw - cw / 2)), Math.max(0, Math.min(sh - ch, fy * sh - ch / 2)), cw, ch];
+}
+function drawMirrored(src, sx, sy, sw, sh, dx, dy, dw, dh) {
+  octx.save(); octx.translate(dx + dw, dy); octx.scale(-1, 1);
+  octx.drawImage(src, sx, sy, sw, sh, 0, 0, dw, dh); octx.restore();
+}
+function drawVideo(dx, dy, dw, dh) {
+  const v = state.video;
+  if (!v || !v.videoWidth) { octx.fillStyle = "#111"; octx.fillRect(dx, dy, dw, dh); return; }
+  const [sx, sy, sw, sh] = cover(v.videoWidth, v.videoHeight, dw, dh);
+  octx.drawImage(v, sx, sy, sw, sh, dx, dy, dw, dh);
+}
+
+function compose() {
+  const vw = cam.videoWidth, vh = cam.videoHeight;
+  octx.fillStyle = "#000"; octx.fillRect(0, 0, W, H);
+  if (!vw) { drawVideo(0, 0, W, H); return; }
+  // Kamera-Ebene: Kamerabild + getauschtes Gesicht
+  if (camLayer.width !== vw || camLayer.height !== vh) { camLayer.width = vw; camLayer.height = vh; }
+  clx.drawImage(cam, 0, 0, vw, vh);
+  const want = $("swapOn").checked && state.faceSeen && state.lm;
+  const swap3d = want && state.mode === "3d" && av && av.cur && state.mat;
+  const swap = want && state.mode === "photo" && state.photo && gl && nIdx;
+  if (swap) { renderFace(vw, vh); clx.drawImage(glCanvas, 0, 0); }
+  if (swap3d) { renderFigure(vw, vh); clx.drawImage(av.canvas, 0, 0); }
+  const fb = faceBox(vw, vh);
+
+  if (state.layout === "split") {
+    drawVideo(0, 0, W, H / 2);
+    const [sx, sy, sw, sh] = cover(vw, vh, W, H / 2, fb.cx / vw, fb.cy / vh);
+    drawMirrored(camLayer, sx, sy, sw, sh, 0, H / 2, W, H / 2);
+    octx.fillStyle = "rgba(255,255,255,0.9)"; octx.fillRect(0, H / 2 - 2, W, 4);
+  } else if (state.layout === "bubble") {
+    drawVideo(0, 0, W, H);
+    // Figurenkopf samt Ohren/Antenne braucht mehr Platz als ein Gesicht
+    const b = state.bubble, side = Math.min(vw, vh, Math.max(fb.w, fb.h) * (swap3d ? 2.7 : 2.1));
+    const sx = Math.max(0, Math.min(vw - side, fb.cx - side / 2)), sy = Math.max(0, Math.min(vh - side, fb.cy - (swap3d ? fb.h * 0.12 : 0) - side / 2));
+    octx.save(); octx.beginPath(); octx.arc(b.x, b.y, b.r, 0, Math.PI * 2); octx.clip();
+    drawMirrored(camLayer, sx, sy, side, side, b.x - b.r, b.y - b.r, b.r * 2, b.r * 2);
+    octx.restore();
+    octx.lineWidth = 7; octx.strokeStyle = "#fff"; octx.beginPath(); octx.arc(b.x, b.y, b.r, 0, Math.PI * 2); octx.stroke();
+  } else {
+    drawVideo(0, 0, W, H);
+    // Kopf ausschneiden (weiche Ellipse inkl. Haare) und groß unten einblenden
+    const big = swap3d ? 1.2 : 0.95; // Figurenkopf ist größer als das Gesicht
+    const rw = fb.w * big, rh = fb.h * big;
+    // Ausschnitt im Kamerabild halten, sonst entsteht oben/seitlich eine harte Kante
+    const hw = Math.min(vw, rw * 2), hh = Math.min(vh, rh * 2.15);
+    const hx = Math.max(0, Math.min(vw - hw, fb.cx - hw / 2)), hy = Math.max(0, Math.min(vh - hh, fb.cy - rh * 1.15));
+    headLayer.width = 480; headLayer.height = Math.round(480 * hh / hw);
+    hlx.drawImage(camLayer, hx, hy, hw, hh, 0, 0, headLayer.width, headLayer.height);
+    hlx.globalCompositeOperation = "destination-in";
+    hlx.save(); hlx.translate(headLayer.width / 2, headLayer.height / 2); hlx.scale(1, headLayer.height / headLayer.width);
+    const g = hlx.createRadialGradient(0, 0, headLayer.width * 0.36, 0, 0, headLayer.width / 2);
+    g.addColorStop(0, "rgba(0,0,0,1)"); g.addColorStop(1, "rgba(0,0,0,0)");
+    hlx.fillStyle = g; hlx.fillRect(-headLayer.width / 2, -headLayer.width / 2, headLayer.width, headLayer.width);
+    hlx.restore(); hlx.globalCompositeOperation = "source-over";
+    const dw = 620, dh = Math.min(H * 0.62, dw * headLayer.height / headLayer.width);
+    drawMirrored(headLayer, 0, 0, headLayer.width, headLayer.height, (W - dw) / 2, H - dh + 20, dw, dh);
+  }
+
+  if ($("labelOn").checked && swap) {
+    octx.font = "700 26px system-ui, sans-serif"; octx.textAlign = "left"; octx.textBaseline = "alphabetic";
+    const t = "Face-Swap", tw = octx.measureText(t).width;
+    octx.fillStyle = "rgba(0,0,0,0.5)"; octx.beginPath(); octx.roundRect(22, H - 70, tw + 28, 44, 22); octx.fill();
+    octx.fillStyle = "#fff"; octx.fillText(t, 36, H - 39);
+  }
+}
+
+function loop() {
+  if (!loopOn) return;
+  frameNo++;
+  try {
+    if (lmVideo) detect();
+    if (cam.videoWidth) updateGain(cam.videoWidth, cam.videoHeight);
+    compose();
+  } catch (e) { console.error(e); }
+  $("faceHint").classList.toggle("hidden", state.faceSeen || !cam.videoWidth || !$("swapOn").checked);
+  requestAnimationFrame(loop);
+}
+
+// Layout-Wahl + Kreis verschieben
+$("layouts").onclick = e => {
+  const b = e.target.closest(".chip"); if (!b) return;
+  state.layout = b.dataset.l;
+  [...$("layouts").children].forEach(c => c.classList.toggle("on", c === b));
+};
+let drag = null;
+const toCanvas = e => { const r = out.getBoundingClientRect(); return [(e.clientX - r.left) / r.width * W, (e.clientY - r.top) / r.height * H]; };
+out.addEventListener("pointerdown", e => {
+  if (state.layout !== "bubble") return;
+  const [x, y] = toCanvas(e), b = state.bubble;
+  if (Math.hypot(x - b.x, y - b.y) < b.r) { drag = [x - b.x, y - b.y]; out.setPointerCapture(e.pointerId); }
+});
+out.addEventListener("pointermove", e => {
+  if (!drag) return;
+  const [x, y] = toCanvas(e), b = state.bubble;
+  b.x = Math.max(b.r, Math.min(W - b.r, x - drag[0])); b.y = Math.max(b.r, Math.min(H - b.r, y - drag[1]));
+});
+out.addEventListener("pointerup", () => (drag = null));
+$("studioBack").onclick = () => { if (!state.recording) go(1); };
+
+/* ================= Aufnahme ================= */
+let ac = null, mixDest = null, recorder = null, chunks = [], recStart = 0, recTimer = 0;
+function setupAudio() {
+  if (ac) return;
+  ac = new (window.AudioContext || window.webkitAudioContext)();
+  mixDest = ac.createMediaStreamDestination();
+  const vs = ac.createMediaElementSource(srcVideo);
+  vs.connect(ac.destination); vs.connect(mixDest);
+  const mic = camStream && camStream.getAudioTracks().length ? ac.createMediaStreamSource(camStream) : null;
+  if (mic) { const g = ac.createGain(); g.gain.value = 1.0; mic.connect(g); g.connect(mixDest); }
+}
+function pickMime() {
+  const types = ["video/mp4;codecs=avc1.42E01E,mp4a.40.2", "video/mp4;codecs=avc1,opus", "video/mp4", "video/webm;codecs=vp9,opus", "video/webm;codecs=vp8,opus", "video/webm"];
+  return types.find(t => window.MediaRecorder && MediaRecorder.isTypeSupported(t)) || "";
+}
+async function countdown() {
+  const el = $("countdown");
+  for (const n of [3, 2, 1]) { el.textContent = n; await new Promise(r => setTimeout(r, 700)); }
+  el.textContent = "";
+}
+async function startRecording() {
+  if (state.recording || !camStream) return;
+  setupAudio(); await ac.resume();
+  $("recBtn").disabled = true;
+  srcVideo.pause(); srcVideo.currentTime = 0;
+  await countdown();
+  const stream = out.captureStream(30);
+  mixDest.stream.getAudioTracks().forEach(t => stream.addTrack(t));
+  const mime = pickMime();
+  chunks = [];
+  recorder = new MediaRecorder(stream, mime ? { mimeType: mime, videoBitsPerSecond: 6e6 } : undefined);
+  recorder.ondataavailable = e => e.data && e.data.size && chunks.push(e.data);
+  recorder.onstop = finishRecording;
+  recorder.start(500);
+  state.recording = true; recStart = performance.now();
+  srcVideo.play().catch(e => console.warn(e));
+  $("recBtn").disabled = false; $("recBtn").classList.add("stop"); $("recBadge").classList.remove("hidden");
+  recTimer = setInterval(() => {
+    const s = Math.floor((performance.now() - recStart) / 1000);
+    $("recBadge").textContent = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+    if (s >= 180) stopRecording();
+  }, 250);
+}
+function stopRecording() {
+  if (!state.recording) return;
+  state.recording = false; clearInterval(recTimer);
+  srcVideo.pause();
+  $("recBtn").classList.remove("stop"); $("recBadge").classList.add("hidden");
+  if (recorder && recorder.state !== "inactive") recorder.stop();
+}
+srcVideo.addEventListener("ended", () => { if (state.recording && $("stopAtEnd").checked) stopRecording(); });
+$("recBtn").onclick = () => (state.recording ? stopRecording() : startRecording());
+
+let resultUrl = null, resultFile = null;
+function finishRecording() {
+  const type = (recorder.mimeType || "video/webm").split(";")[0];
+  const ext = type.includes("mp4") ? "mp4" : "webm";
+  const blob = new Blob(chunks, { type });
+  const stamp = new Date().toISOString().slice(0, 16).replace(/[-:T]/g, "");
+  resultFile = new File([blob], `facereact-${stamp}.${ext}`, { type });
+  if (resultUrl) URL.revokeObjectURL(resultUrl);
+  resultUrl = URL.createObjectURL(blob);
+  $("resultVideo").src = resultUrl;
+  $("saveBtn").href = resultUrl; $("saveBtn").download = resultFile.name;
+  const canShare = NATIVE || (navigator.canShare && navigator.canShare({ files: [resultFile] }));
+  $("shareBtn").classList.toggle("hidden", !canShare);
+  $("saveBtn").classList.toggle("hidden", NATIVE); // Download-Links gehen in der App nicht; „Teilen“ bietet „Video sichern“
+  $("resultNote").textContent = (ext === "webm" ? "Hinweis: Dieser Browser speichert als .webm – TikTok nimmt das an, Instagram nicht. Auf dem iPhone (Safari) und in aktuellem Chrome entsteht .mp4. " : "") +
+    (NATIVE ? "Teilen öffnet das Handy-Menü: „Video sichern“ legt es in deine Fotos, oder direkt TikTok bzw. Instagram wählen." :
+     canShare ? "Teilen öffnet das Handy-Menü: TikTok oder Instagram wählen, dann wie gewohnt posten." : "Speichere das Video und lade es dann in TikTok oder Instagram aus deiner Galerie hoch.");
+  window.FR.result = { size: blob.size, type, name: resultFile.name };
+  go(3);
+}
+// In der App: Video stückweise in den Zwischenspeicher der App schreiben und das iOS-/Android-Teilen-Menü öffnen
+async function nativeShare() {
+  const { Filesystem, Share } = window.Capacitor.Plugins;
+  const b64 = blob => new Promise((ok, err) => { const r = new FileReader(); r.onload = () => ok(r.result.slice(r.result.indexOf(",") + 1)); r.onerror = err; r.readAsDataURL(blob); });
+  const STEP = 3 * 1024 * 1024, opt = { path: resultFile.name, directory: "CACHE" };
+  let uri = "";
+  for (let o = 0; o < resultFile.size || o === 0; o += STEP) {
+    const data = await b64(resultFile.slice(o, o + STEP));
+    if (o === 0) uri = (await Filesystem.writeFile({ ...opt, data })).uri; else await Filesystem.appendFile({ ...opt, data });
+  }
+  await Share.share({ files: [uri], dialogTitle: "FaceReact" });
+}
+$("shareBtn").onclick = async () => {
+  const btn = $("shareBtn"); btn.disabled = true;
+  try { if (NATIVE) await nativeShare(); else await navigator.share({ files: [resultFile], title: "FaceReact" }); }
+  catch (e) {
+    console.warn(e);
+    if (e.name !== "AbortError" && !/cancel/i.test(e.message || "")) $("resultNote").textContent = NATIVE ? "Teilen hat nicht geklappt. Bitte noch einmal versuchen." : "Teilen hat nicht geklappt – bitte „Speichern“ nutzen.";
+  }
+  btn.disabled = false;
+};
+$("againBtn").onclick = () => go(2);
+
+/* ================= Web-App: Installation, Offline, Teilen ================= */
+const USER_CACHE = "facereact-user";
+const isStandalone = matchMedia("(display-mode: standalone)").matches || navigator.standalone === true;
+const isIOS = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+
+if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(e => console.warn("Service-Worker", e));
+
+let installPrompt = null;
+addEventListener("beforeinstallprompt", e => { e.preventDefault(); installPrompt = e; $("installBtn").classList.remove("hidden"); });
+$("installBtn").onclick = async () => {
+  if (!installPrompt) return;
+  installPrompt.prompt(); await installPrompt.userChoice.catch(() => {});
+  installPrompt = null; $("installBtn").classList.add("hidden");
+};
+addEventListener("appinstalled", () => $("installBtn").classList.add("hidden"));
+if (isIOS && !isStandalone && !NATIVE) $("iosHint").classList.remove("hidden");
+
+// Letztes Foto (bleibt nur auf diesem Gerät)
+async function rememberPhoto(file) {
+  if (!file || !("caches" in window)) return;
+  try { const c = await caches.open(USER_CACHE); await c.put("./last-photo", new Response(file, { headers: { "content-type": file.type || "image/jpeg" } })); } catch {}
+}
+async function loadRememberedPhoto() {
+  try { const r = await (await caches.open(USER_CACHE)).match("./last-photo"); return r ? new File([await r.blob()], "letztes-foto", { type: r.headers.get("content-type") }) : null; }
+  catch { return null; }
+}
+(async () => {
+  if (!("caches" in window) || !(await loadRememberedPhoto())) return;
+  $("lastPhotoRow").classList.remove("hidden");
+})();
+$("lastPhotoBtn").onclick = async () => {
+  const f = await loadRememberedPhoto(); if (!f) return;
+  $("consent").checked = true; // wurde für dieses Foto schon bestätigt
+  await handlePhoto(f);
+};
+$("forgetPhotoBtn").onclick = async () => {
+  try { await (await caches.open(USER_CACHE)).delete("./last-photo"); } catch {}
+  $("lastPhotoRow").classList.add("hidden");
+};
+
+// Über „Teilen an FaceReact“ (Android) empfangenes Video oder Foto übernehmen
+(async () => {
+  if (!new URLSearchParams(location.search).has("shared") || !("caches" in window)) return;
+  history.replaceState(null, "", location.pathname);
+  try {
+    const cache = await caches.open("facereact-shared");
+    const r = await cache.match("./shared-media"); if (!r) return;
+    await cache.delete("./shared-media");
+    const type = r.headers.get("content-type") || "";
+    const file = new File([await r.blob()], decodeURIComponent(r.headers.get("x-name") || "geteilt"), { type });
+    const banner = $("sharedBanner");
+    if (type.startsWith("video/")) {
+      loadVideo(file);
+      banner.innerHTML = "🎬 <b>Video übernommen.</b> Wähle jetzt dein neues Gesicht – danach geht es direkt ins Studio.";
+    } else if (type.startsWith("image/")) {
+      handlePhoto(file);
+      banner.innerHTML = "📷 <b>Foto übernommen.</b> Bestätige die Einwilligung und wähle dann dein Video.";
+    } else return;
+    banner.classList.remove("hidden");
+  } catch (e) { console.warn(e); }
+})();
+window.FR.pwa = { isStandalone, isIOS };
+
+try { const m = localStorage.getItem("fr-mode"), f = localStorage.getItem("fr-fig");
+  if (FIGURES.some(x => x.id === f)) state.fig = f;
+  if (m === "photo" || m === "3d") state.mode = m; } catch {}
+go(0);
+setMode(state.mode);
+</script>
+</body>
+</html>

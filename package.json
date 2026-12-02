@@ -1,0 +1,19 @@
+{
+  "name": "facereact",
+  "private": true,
+  "version": "1.0.0",
+  "description": "FaceReact – Reaction-Videos mit 3D-Figur oder Foto-Gesicht",
+  "scripts": {
+    "www": "node scripts/www.mjs",
+    "sync": "node scripts/www.mjs && cap sync ios"
+  },
+  "dependencies": {
+    "@capacitor/core": "^6.2.0",
+    "@capacitor/filesystem": "^6.0.3",
+    "@capacitor/share": "^6.0.3"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "^6.2.0",
+    "@capacitor/ios": "^6.2.0"
+  }
+}

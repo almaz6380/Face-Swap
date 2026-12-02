@@ -1,0 +1,82 @@
+# Baut FaceReact als iPhone-App für den Simulator und prüft, ob sie startet.
+# Keine Signierung, kein Upload, keine Schlüssel nötig.
+# Ergebnis: Screenshot und Log als Artefakt. Der Lauf schlägt fehl, wenn die App nach 30 s nicht mehr läuft.
+# Der Simulator hat keine Kamera: geprüft wird Start, Laden der Bibliotheken und die 3D-Vorschau in Schritt 1.
+name: iOS-Test (Simulator)
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['index.html', 'lib/**', 'ios/**', 'package*.json', 'capacitor.config.json', 'scripts/www.mjs', '.github/workflows/ios-test.yml']
+
+permissions:
+  contents: read
+
+jobs:
+  start:
+    runs-on: macos-26
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: npm
+
+      - name: Abhängigkeiten
+        run: npm ci
+
+      - name: Web-Dateien einpacken + Capacitor-Sync
+        run: npm run sync
+
+      - name: Release-Build für den Simulator
+        run: |
+          set -o pipefail
+          xcodebuild -workspace ios/App/App.xcworkspace -scheme App -configuration Release \
+            -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath "$RUNNER_TEMP/dd" CODE_SIGNING_ALLOWED=NO build | tail -40
+          APP=$(ls -d "$RUNNER_TEMP"/dd/Build/Products/Release-iphonesimulator/*.app | head -1)
+          echo "APP=$APP" >> "$GITHUB_ENV"
+          echo "Gebaut: $APP"
+
+      - name: Auf dem iPhone-Simulator starten
+        run: |
+          set -u
+          OUT="$RUNNER_TEMP/out"; mkdir -p "$OUT"
+          BUNDLE=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$APP/Info.plist")
+          EXE=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$APP/Info.plist")
+          UDID=$(xcrun simctl list devices available -j | python3 -c "
+          import json,sys
+          d=json.load(sys.stdin)['devices']
+          best=None
+          for rt,devs in d.items():
+            if 'iOS' not in rt: continue
+            for x in devs:
+              if x['name'].startswith('iPhone'): best=x['udid']
+          print(best or '')")
+          [ -z "$UDID" ] && { echo "kein iPhone-Simulator"; exit 1; }
+          xcrun simctl boot "$UDID"; xcrun simctl bootstatus "$UDID" -b
+          xcrun simctl install "$UDID" "$APP"
+          log stream --style compact --predicate "process == \"$EXE\"" > "$OUT/log.txt" 2>&1 &
+          LOGPID=$!
+          xcrun simctl launch "$UDID" "$BUNDLE"
+          sleep 30
+          xcrun simctl io "$UDID" screenshot "$OUT/start.png" || true
+          kill $LOGPID || true
+          echo "--- Log-Auszug ---"
+          grep -iE "fatal|exception|error|terminat|abort|⚡️" "$OUT/log.txt" | tail -80
+          if xcrun simctl spawn "$UDID" launchctl list | grep -q "$BUNDLE"; then
+            echo "ERGEBNIS: App läuft nach 30 s"
+          else
+            echo "ERGEBNIS: App abgestürzt oder beendet"; exit 1
+          fi
+
+      - name: Ergebnis ablegen
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ios-test
+          path: ${{ runner.temp }}/out
+          retention-days: 7
