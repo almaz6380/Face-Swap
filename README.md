@@ -3,10 +3,13 @@
 Web-App fürs Handy: Du reagierst auf ein TikTok- oder Instagram-Video. Dein Gesicht wird dabei **live ersetzt** und
 macht deine Kopfbewegung und Mimik mit. Das fertige Video teilst du direkt zu TikTok oder Instagram.
 
-Drei Varianten, in Schritt 1 wählbar:
+Vier Varianten, in Schritt 1 wählbar:
 - **🎭 3D-Figur:** ein 3D-Kopf sitzt auf deinem Kopf. Kein Foto nötig. Es gibt drei fertige Figuren (Robo, Alien,
   Kater) und unter **✏️ Eigene** einen Baukasten für deine eigene Figur.
 - **📷 Foto-Gesicht:** das Gesicht aus einem Foto wird auf dein Gesicht gelegt.
+- **🤖 KI-Gesicht (echt):** du nimmst mit deinem eigenen Gesicht auf, danach malt eine KI auf deinem kostenlosen
+  KI-Server (Hugging Face) das Gesicht aus dem Foto in jedes Bild. Sieht echt aus (Mimik, Licht, Mund), dauert aber
+  etwa 15 Minuten pro Minute Video. Nur dein Gesicht wird getauscht, nicht die Leute im TikTok. Siehe `ki/`.
 - **🙂 Mein Gesicht:** kein Tausch – du reagierst mit deinem echten Gesicht (Freistellen, Pausen und Layouts wie immer).
 
 **Kostenlos:** keine API-Keys, kein Server, kein Konto. Alles läuft im Browser auf dem Handy. Foto, Kamera und
@@ -174,3 +177,14 @@ cd .. && (python3 -m http.server 8765 &) && node tests/e2e.test.js "$PWD/fx"
 ```
 Der Test gibt Erkennung, Videoinfo, Ergebnisdatei und Konsolenfehler aus. Screenshots und `out.mp4` landen im
 fx-Ordner.
+
+## KI-Server (Ordner `ki/`)
+- `ki/app.py`: FastAPI-Server mit InsightFace (Erkennung, inswapper_128) und GPEN-256 (Nachschärfen), alles per ONNX.
+  Nur jedes 3. Bild wird neu gemalt, dazwischen wird das letzte Gesicht in die neue Kopflage gesetzt (CPU-tauglich).
+- `ki/Dockerfile` + `ki/README.md`: so wie sie sind als **Hugging-Face-Space (Docker, kostenlos, CPU)** hochladen.
+  Adresse des Spaces (`https://<name>-<space>.hf.space`) in FaceReact unter 🤖 KI-Gesicht eintragen,
+  oder die App mit `?ki=<name>/<space>` öffnen.
+- Ablauf: App lädt Foto, Video und ein Bild deines echten Gesichts hoch → Server tauscht nur dieses Gesicht →
+  App holt das MP4 ab (auch nach dem Schließen der App, der Auftrag wird gemerkt). Eingaben werden sofort gelöscht,
+  Ergebnisse nach 2 Stunden.
+- Hinweis: inswapper_128 ist nur für nicht-kommerzielle Nutzung freigegeben.

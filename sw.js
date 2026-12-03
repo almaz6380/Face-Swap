@@ -1,6 +1,6 @@
 // FaceReact Service-Worker: macht die App installierbar und offline-fähig
 // und nimmt geteilte Videos/Fotos entgegen (Android „Teilen an FaceReact“).
-const VERSION = "facereact-v10";
+const VERSION = "facereact-v11";
 const SHARED = "facereact-shared";
 
 const SHELL = [

@@ -107,6 +107,11 @@
   .colors label { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 3px; font-size: 12px; color: var(--muted); }
   .colors input { width: 100%; height: 38px; padding: 2px; border: 1px solid var(--line); border-radius: 10px; background: none; }
   .linkish { background: none; border: 0; color: var(--muted); font: inherit; font-size: 13px; text-decoration: underline; cursor: pointer; padding: 2px; }
+  .field { display:flex; flex-direction:column; gap:4px; font-size:14px; }
+  .field input { font: inherit; padding:10px 12px; border-radius:12px; border:1px solid rgba(255,255,255,0.2); background:rgba(255,255,255,0.06); color:inherit; }
+  .kibar { height:8px; border-radius:4px; background:rgba(255,255,255,0.12); overflow:hidden; }
+  .kibar i { display:block; height:100%; width:0; background:linear-gradient(90deg,#36e0c8,#8b7bff); transition:width .4s; }
+  #kiLive { top:auto; bottom:12px; }
 </style>
 </head>
 <body>
@@ -126,6 +131,7 @@
     <div class="chips" id="modes" style="margin-top:12px">
       <button class="chip on" data-m="3d">🎭 3D-Figur</button>
       <button class="chip" data-m="photo">📷 Foto-Gesicht</button>
+      <button class="chip" data-m="ki">🤖 KI-Gesicht (echt)</button>
       <button class="chip" data-m="self">🙂 Mein Gesicht</button>
     </div>
     <div class="card" style="margin-top:12px; display:flex; flex-direction:column; gap:12px">
@@ -152,6 +158,15 @@
         <div class="status" id="photoStatus"></div>
         <label class="check"><input type="checkbox" id="head3d" checked> 3D-Kopf: Kopfform aus dem Foto (räumlich, dreht sich echt mit – Mimik kommt von dir)</label>
         <label class="check"><input type="checkbox" id="hairOn" checked> Frisur vom Foto übernehmen (Haare und Stirn aus dem Foto statt deiner eigenen)</label>
+        <div class="stack hidden" id="p-ki">
+          <p class="note" style="margin:0">So sieht es echt aus: Du nimmst mit deinem eigenen Gesicht auf, danach malt eine KI auf dem
+            KI-Server das Gesicht aus dem Foto in jedes Bild – mit deiner Mimik, Licht und Mundbewegung. Nur dein Gesicht wird
+            getauscht, Gesichter im Original-Video bleiben. Dauer: etwa 15 Minuten pro Minute Video (kostenloser Server).
+            Die Haare bleiben deine eigenen.</p>
+          <label class="field">KI-Server <input id="kiUrl" type="url" inputmode="url" autocomplete="off" spellcheck="false"
+            placeholder="https://…hf.space"></label>
+          <div class="status" id="kiStatus"></div>
+        </div>
         <label class="check"><input type="checkbox" id="consent"> Das bin ich – oder die Person auf dem Foto hat zugestimmt, dass ich ihr Gesicht verwende.</label>
       </div>
       <button class="btn" id="photoNext" disabled>Weiter</button>
@@ -184,6 +199,7 @@
     <div class="stage" id="stage">
       <canvas id="out"></canvas>
       <div class="rec hidden" id="recBadge">0:00</div>
+      <div class="facehint hidden" id="kiLive">🤖 Live siehst du dich selbst – die KI tauscht dein Gesicht nach der Aufnahme</div>
       <div class="facehint hidden" id="faceHint">Gesicht nicht erkannt – schau in die Kamera</div>
       <div class="pausehint hidden" id="pauseHint">⏸ Video pausiert – rede los</div>
       <div class="overlay" id="countdown"></div>
@@ -212,6 +228,15 @@
   <!-- 4: Ergebnis -->
   <section id="s-result" class="hidden" style="display:flex; flex-direction:column; gap:10px">
     <h1>4. Fertig! 🎉</h1>
+    <div class="card hidden" id="kiBox" style="display:flex; flex-direction:column; gap:8px">
+      <b id="kiTitle">🤖 KI tauscht dein Gesicht …</b>
+      <div class="kibar"><i id="kiBar"></i></div>
+      <div class="note" id="kiText" style="margin:0"></div>
+      <div class="row" style="gap:8px">
+        <button class="btn small" id="kiRetry">Nochmal versuchen</button>
+        <button class="btn ghost small" id="kiCancel">Abbrechen</button>
+      </div>
+    </div>
     <video id="resultVideo" class="preview" playsinline controls style="aspect-ratio:9/16; max-height:58vh; width:auto; margin:0 auto"></video>
     <button class="btn" id="shareBtn">📤 Teilen (TikTok, Instagram …)</button>
     <a class="btn ghost" id="saveBtn" download>⬇️ Speichern</a>
@@ -240,7 +265,7 @@ const N = 468;
 
 const state = {
   step: 0,
-  mode: "3d",           // "3d" = 3D-Figur, "photo" = Foto-Gesicht, "self" = eigenes Gesicht (kein Tausch)
+  mode: "3d",           // "3d" = 3D-Figur, "photo" = Foto-Gesicht, "ki" = KI-Tausch nach der Aufnahme, "self" = eigenes Gesicht
   fig: "robo",
   bs: {}, mat: null,    // Mimik-Werte (Blendshapes) und Kopf-Matrix von MediaPipe
   photo: null,          // { canvas, pts (px), tris, uv, alpha, avg }
@@ -334,7 +359,7 @@ function distToPolygon(p, poly) {
 let currentPhotoFile = null;
 async function handlePhoto(file) {
   currentPhotoFile = file;
-  setMode("photo");
+  if (state.mode !== "ki") setMode("photo");
   const st = $("photoStatus");
   st.className = "status busy"; st.textContent = "Gesicht wird gesucht …";
   $("photoNext").disabled = true; state.photo = null;
@@ -544,12 +569,13 @@ function drawPhotoPreview() {
   pv.classList.remove("hidden");
 }
 function refreshPhotoNext() {
-  $("photoNext").disabled = state.mode === "self" ? false : state.mode === "3d" ? !(av && av.cur) : !(state.photo && $("consent").checked);
+  $("photoNext").disabled = state.mode === "self" ? false : state.mode === "3d" ? !(av && av.cur) :
+    !(state.photo && $("consent").checked && (state.mode !== "ki" || kiBase()));
 }
 
 $("photoInput").onchange = e => e.target.files[0] && handlePhoto(e.target.files[0]);
 $("consent").onchange = refreshPhotoNext;
-$("photoNext").onclick = () => { if (state.mode === "photo") rememberPhoto(currentPhotoFile); go(state.video && state.video.videoWidth ? 2 : 1); };
+$("photoNext").onclick = () => { if (state.mode === "photo" || state.mode === "ki") rememberPhoto(currentPhotoFile); go(state.video && state.video.videoWidth ? 2 : 1); };
 
 /* ================= Schritt 2: Video ================= */
 const srcVideo = document.createElement("video");
@@ -953,7 +979,9 @@ renderEditor();
 function setMode(m) {
   state.mode = m; try { localStorage.setItem("fr-mode", m); } catch {}
   [...$("modes").children].forEach(c => c.classList.toggle("on", c.dataset.m === m));
-  $("p-3d").classList.toggle("hidden", m !== "3d"); $("p-photo").classList.toggle("hidden", m !== "photo");
+  $("p-3d").classList.toggle("hidden", m !== "3d"); $("p-photo").classList.toggle("hidden", m !== "photo" && m !== "ki");
+  $("p-ki").classList.toggle("hidden", m !== "ki");
+  $("head3d").parentElement.classList.toggle("hidden", m === "ki"); $("hairOn").parentElement.classList.toggle("hidden", m === "ki");
   $("p-self").classList.toggle("hidden", m !== "self");
   if (m === "3d") { selectFigure(state.fig); if (state.step === 0) startFigPreview(); }
   refreshPhotoNext();
@@ -1009,7 +1037,8 @@ const sampler = document.createElement("canvas"), sctx = sampler.getContext("2d"
 let camStream = null, loopOn = false, lastCamT = -1, frameNo = 0;
 
 async function startStudio() {
-  $("labelOnWrap").classList.toggle("hidden", state.mode !== "photo");
+  $("labelOnWrap").classList.toggle("hidden", state.mode !== "photo" && state.mode !== "ki");
+  $("kiLive").classList.toggle("hidden", state.mode !== "ki");
   $("swapOn").parentElement.classList.toggle("hidden", state.mode === "self");
   if (!camStream) {
     try {
@@ -1161,7 +1190,7 @@ function compose() {
     drawMirrored(headLayer, 0, 0, headLayer.width, headLayer.height, (W - dw) / 2, H - dh + 20, dw, dh);
   }
 
-  if ($("labelOn").checked && swap) {
+  if ($("labelOn").checked && (swap || state.mode === "ki")) {
     octx.font = "700 26px system-ui, sans-serif"; octx.textAlign = "left"; octx.textBaseline = "alphabetic";
     const t = "Face-Swap", tw = octx.measureText(t).width;
     octx.fillStyle = "rgba(0,0,0,0.5)"; octx.beginPath(); octx.roundRect(22, H - 70, tw + 28, 44, 22); octx.fill();
@@ -1243,6 +1272,7 @@ async function startRecording() {
   recorder.onstop = finishRecording;
   recorder.start(500);
   state.recording = true; recStart = performance.now(); held = false; heldTotal = 0;
+  kiRef = null; if (state.mode === "ki") grabRef();
   $("pauseBtn").classList.remove("hidden");
   $("holdBtn").classList.toggle("hidden", typeof recorder.pause !== "function");
   showPause();
@@ -1307,24 +1337,149 @@ function showPause() {
 srcVideo.addEventListener("play", showPause); srcVideo.addEventListener("pause", showPause);
 
 let resultUrl = null, resultFile = null;
+/* ================= KI-Gesicht: Tausch auf dem KI-Server nach der Aufnahme ================= */
+// Bild deines echten Gesichts (gespiegelt wie im Video): damit tauscht der Server nur dich, nicht die Leute im TikTok
+let kiRef = null;
+function grabRef(tries = 0) {
+  if (!state.recording) return;
+  const vw = cam.videoWidth, vh = cam.videoHeight;
+  if (!state.faceSeen || !vw) { if (tries < 40) setTimeout(() => grabRef(tries + 1), 250); return; }
+  const fb = faceBox(vw, vh), side = Math.min(vw, vh, Math.max(fb.w, fb.h) * 1.8);
+  const sx = Math.max(0, Math.min(vw - side, fb.cx - side / 2)), sy = Math.max(0, Math.min(vh - side, fb.cy - side / 2));
+  const c = document.createElement("canvas"); c.width = c.height = 400;
+  const g = c.getContext("2d"); g.translate(400, 0); g.scale(-1, 1);
+  g.drawImage(cam, sx, sy, side, side, 0, 0, 400, 400);
+  c.toBlob(b => { kiRef = b; }, "image/jpeg", 0.92);
+}
+const KI_KEY = "fr-ki", KI_JOB = "fr-ki-job";
+function normKi(v) {
+  v = (v || "").trim().replace(/\/+$/, "");
+  if (!v) return "";
+  const m = v.match(/^(?:https?:\/\/huggingface\.co\/spaces\/)?([\w-]+)\/([\w-]+)$/); // „name/space“ oder Space-Seite
+  if (m && !/\./.test(m[1])) return `https://${m[1].toLowerCase()}-${m[2].toLowerCase().replace(/_/g, "-")}.hf.space`;
+  return /^https?:\/\//.test(v) ? v : "https://" + v;
+}
+const kiBase = () => normKi($("kiUrl").value);
+try { $("kiUrl").value = localStorage.getItem(KI_KEY) || ""; } catch {}
+{ const q = new URLSearchParams(location.search).get("ki");
+  if (q) { $("kiUrl").value = normKi(q); try { localStorage.setItem(KI_KEY, normKi(q)); } catch {} setMode("ki"); } }
+$("kiUrl").onchange = async () => {
+  const u = kiBase(); $("kiUrl").value = u; try { localStorage.setItem(KI_KEY, u); } catch {}
+  refreshPhotoNext();
+  const st = $("kiStatus"); if (!u) { st.textContent = ""; return; }
+  st.className = "status busy"; st.textContent = "Verbinde …";
+  try { const r = await kiFetch(u + "/health", {}, 20000); const j = await r.json();
+    st.className = "status ok"; st.textContent = `✓ KI-Server erreichbar${j.gpu ? " (Grafikkarte)" : ""}`; }
+  catch (e) { st.className = "status err"; st.textContent = "Server antwortet nicht. Schläft er? Dann dauert der erste Start 1–2 Minuten – nochmal versuchen."; }
+};
+$("kiUrl").oninput = refreshPhotoNext;
+function kiFetch(url, opts = {}, ms = 30000) {
+  const ac2 = new AbortController(), t = setTimeout(() => ac2.abort(), ms);
+  return fetch(url, { ...opts, signal: ac2.signal }).then(r => { clearTimeout(t); if (!r.ok) throw Object.assign(new Error("HTTP " + r.status), { status: r.status }); return r; },
+    e => { clearTimeout(t); throw e; });
+}
+let kiRun = 0;
+function kiShow(title, text, pct, { retry = false, cancel = true } = {}) {
+  $("kiBox").classList.remove("hidden");
+  $("kiTitle").textContent = title; $("kiText").textContent = text;
+  if (pct != null) $("kiBar").style.width = Math.round(pct * 100) + "%";
+  $("kiRetry").classList.toggle("hidden", !retry); $("kiCancel").classList.toggle("hidden", !cancel);
+}
+const fmtMin = s => s < 90 ? `${Math.max(1, Math.round(s))} s` : `${Math.round(s / 60)} Min.`;
+async function kiStart() {
+  const base = kiBase(), run = ++kiRun;
+  if (!base || !currentPhotoFile || !resultFile) { kiShow("🤖 KI-Tausch nicht möglich", "Foto oder KI-Server fehlt (Schritt 1).", 0, { retry: false }); return; }
+  try {
+    // Server wecken (kostenlose Server schlafen nach 2 Tagen ohne Nutzung)
+    for (let i = 0; ; i++) {
+      try { await kiFetch(base + "/health", {}, 15000); break; }
+      catch (e) { if (run !== kiRun) return; if (i > 24) throw new Error("wake");
+        kiShow("🤖 KI-Server startet …", "Der kostenlose Server hat geschlafen und wacht gerade auf (1–3 Minuten).", 0.02);
+        await new Promise(r => setTimeout(r, 5000)); }
+    }
+    kiShow("🤖 Video wird hochgeladen …", `${(resultFile.size / 1e6).toFixed(1)} MB`, 0.03);
+    const fd = new FormData();
+    fd.append("photo", currentPhotoFile, "photo.jpg");
+    fd.append("video", resultFile, resultFile.name);
+    if (kiRef) fd.append("ref", kiRef, "ref.jpg");
+    fd.append("enhance", "1");
+    const { id } = await (await kiFetch(base + "/jobs", { method: "POST", body: fd }, 600000)).json();
+    try { localStorage.setItem(KI_JOB, JSON.stringify({ base, id, name: resultFile.name })); } catch {}
+    await kiPoll(base, id, resultFile.name, run);
+  } catch (e) {
+    console.warn(e); if (run !== kiRun) return;
+    kiShow("🤖 KI-Tausch hat nicht geklappt", e.message === "wake" ? "Der KI-Server ist nicht erreichbar." :
+      "Verbindung zum KI-Server unterbrochen. Dein Video ohne KI ist unten gespeichert.", null, { retry: true });
+  }
+}
+async function kiPoll(base, id, name, run) {
+  let fails = 0;
+  for (;;) {
+    if (run !== kiRun) return;
+    let j;
+    try { j = await (await kiFetch(`${base}/jobs/${id}`, {}, 20000)).json(); fails = 0; }
+    catch (e) {
+      if (e.status === 404) { kiForget(); throw new Error("Der Auftrag ist auf dem Server nicht mehr da (Neustart)."); }
+      if (++fails > 30) throw e; await new Promise(r => setTimeout(r, 5000)); continue;
+    }
+    if (j.state === "error") { kiForget(); kiShow("🤖 KI-Tausch hat nicht geklappt", j.error, null, { retry: true }); return; }
+    if (j.state === "done") break;
+    if (j.state === "queued") kiShow("🤖 Warten auf den KI-Server …", j.ahead ? `${j.ahead} Video(s) vor dir in der Warteschlange.` : "Gleich geht's los.", 0.04);
+    else {
+      const p = j.total ? Math.min(1, j.frames / j.total) : 0, left = j.fps && j.total ? (j.total - j.frames) / j.fps : 0;
+      kiShow("🤖 KI tauscht dein Gesicht …", `${Math.round(p * 100)} %` + (left ? ` · noch etwa ${fmtMin(left)}` : "") +
+        ". Du kannst das Handy sperren oder die App schließen – beim nächsten Öffnen geht es hier weiter.", 0.05 + p * 0.9);
+    }
+    await new Promise(r => setTimeout(r, 3000));
+  }
+  kiShow("🤖 Fertig – wird geladen …", "", 0.97, { cancel: false });
+  const blob = await (await kiFetch(`${base}/jobs/${id}/result`, {}, 600000)).blob();
+  kiForget(); kiFetch(`${base}/jobs/${id}`, { method: "DELETE" }).catch(() => {});
+  setResult(new File([blob], name.replace(/\.(mp4|webm)$/, "") + "-ki.mp4", { type: "video/mp4" }));
+  kiShow("✅ KI-Gesicht fertig", "Das Video unten ist die KI-Version – teilen oder speichern.", 1, { cancel: false });
+  window.FR.kiDone = true;
+}
+function kiForget() { try { localStorage.removeItem(KI_JOB); } catch {} }
+$("kiRetry").onclick = () => kiStart();
+$("kiCancel").onclick = () => {
+  kiRun++; let j = null; try { j = JSON.parse(localStorage.getItem(KI_JOB)); } catch {}
+  if (j) kiFetch(`${j.base}/jobs/${j.id}`, { method: "DELETE" }).catch(() => {});
+  kiForget(); $("kiBox").classList.add("hidden");
+};
+// Unterbrochener Auftrag (App geschlossen, Handy gesperrt): beim Öffnen weiter abholen
+setTimeout(() => { // nach dem Start der Seite (sonst springt sie wieder auf Schritt 1)
+  let j = null; try { j = JSON.parse(localStorage.getItem(KI_JOB)); } catch {}
+  if (!j || !j.base || !j.id) return;
+  go(3); $("resultVideo").removeAttribute("src");
+  $("shareBtn").classList.add("hidden"); $("saveBtn").classList.add("hidden");
+  const run = ++kiRun;
+  kiPoll(j.base, j.id, j.name || "facereact.mp4", run).catch(e => { console.warn(e); if (run === kiRun)
+    kiShow("🤖 KI-Tausch hat nicht geklappt", e.message || "Verbindung unterbrochen.", null, { retry: false }); });
+}, 0);
+function setResult(file) {
+  resultFile = file;
+  if (resultUrl) URL.revokeObjectURL(resultUrl);
+  resultUrl = URL.createObjectURL(file);
+  $("resultVideo").src = resultUrl;
+  $("saveBtn").href = resultUrl; $("saveBtn").download = file.name;
+  const canShare = NATIVE || (navigator.canShare && navigator.canShare({ files: [file] }));
+  $("shareBtn").classList.toggle("hidden", !canShare);
+  $("saveBtn").classList.toggle("hidden", NATIVE);
+  return canShare;
+}
 function finishRecording() {
   const type = (recorder.mimeType || "video/webm").split(";")[0];
   const ext = type.includes("mp4") ? "mp4" : "webm";
   const blob = new Blob(chunks, { type });
   const stamp = new Date().toISOString().slice(0, 16).replace(/[-:T]/g, "");
-  resultFile = new File([blob], `facereact-${stamp}.${ext}`, { type });
-  if (resultUrl) URL.revokeObjectURL(resultUrl);
-  resultUrl = URL.createObjectURL(blob);
-  $("resultVideo").src = resultUrl;
-  $("saveBtn").href = resultUrl; $("saveBtn").download = resultFile.name;
-  const canShare = NATIVE || (navigator.canShare && navigator.canShare({ files: [resultFile] }));
-  $("shareBtn").classList.toggle("hidden", !canShare);
-  $("saveBtn").classList.toggle("hidden", NATIVE); // Download-Links gehen in der App nicht; „Teilen“ bietet „Video sichern“
+  const canShare = setResult(new File([blob], `facereact-${stamp}.${ext}`, { type })); // Download-Links gehen in der App nicht; „Teilen“ bietet „Video sichern“
   $("resultNote").textContent = (ext === "webm" ? "Hinweis: Dieser Browser speichert als .webm – TikTok nimmt das an, Instagram nicht. Auf dem iPhone (Safari) und in aktuellem Chrome entsteht .mp4. " : "") +
     (NATIVE ? "Teilen öffnet das Handy-Menü: „Video sichern“ legt es in deine Fotos, oder direkt TikTok bzw. Instagram wählen." :
      canShare ? "Teilen öffnet das Handy-Menü: TikTok oder Instagram wählen, dann wie gewohnt posten." : "Speichere das Video und lade es dann in TikTok oder Instagram aus deiner Galerie hoch.");
   window.FR.result = { size: blob.size, type, name: resultFile.name };
   go(3);
+  $("kiBox").classList.add("hidden");
+  if (state.mode === "ki") kiStart();
 }
 // In der App: Video stückweise in den Zwischenspeicher der App schreiben und das iOS-/Android-Teilen-Menü öffnen
 async function nativeShare() {
@@ -1414,7 +1569,7 @@ window.FR.pwa = { isStandalone, isIOS };
 
 try { const m = localStorage.getItem("fr-mode"), f = localStorage.getItem("fr-fig");
   if (FIGURES.some(x => x.id === f)) state.fig = f;
-  if (m === "photo" || m === "3d" || m === "self") state.mode = m; } catch {}
+  if (["photo", "3d", "self", "ki"].includes(m)) state.mode = m; } catch {}
 go(0);
 setMode(state.mode);
 </script>
