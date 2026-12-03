@@ -3,10 +3,11 @@
 Web-App fürs Handy: Du reagierst auf ein TikTok- oder Instagram-Video. Dein Gesicht wird dabei **live ersetzt** und
 macht deine Kopfbewegung und Mimik mit. Das fertige Video teilst du direkt zu TikTok oder Instagram.
 
-Zwei Varianten, in Schritt 1 wählbar:
+Drei Varianten, in Schritt 1 wählbar:
 - **🎭 3D-Figur:** ein 3D-Kopf sitzt auf deinem Kopf. Kein Foto nötig. Es gibt drei fertige Figuren (Robo, Alien,
   Kater) und unter **✏️ Eigene** einen Baukasten für deine eigene Figur.
 - **📷 Foto-Gesicht:** das Gesicht aus einem Foto wird auf dein Gesicht gelegt.
+- **🙂 Mein Gesicht:** kein Tausch – du reagierst mit deinem echten Gesicht (Freistellen, Pausen und Layouts wie immer).
 
 **Kostenlos:** keine API-Keys, kein Server, kein Konto. Alles läuft im Browser auf dem Handy. Foto, Kamera und
 Videos verlassen das Gerät nicht.
@@ -70,6 +71,12 @@ hoch. Es muss von vorne zu sehen sein und menschliche Proportionen haben, sonst 
 **Grenzen:** Hals, Schultern und sehr lange Haare bleiben sichtbar. Die Mimik ist comichaft, nicht lippengenau.
 
 ## So bewegt sich das Foto-Gesicht
+- **3D-Kopf** (Schritt 1, standardmäßig an): Aus dem Foto werden die 468 Gesichtspunkte mit Tiefe gelesen. Daraus
+  entsteht ein räumlicher Kopf mit der Kopfform der Person auf dem Foto. Er wird live so gedreht, geneigt und verschoben
+  wie dein Kopf und mit Tiefenpuffer gezeichnet (Nase verdeckt beim Drehen die Wange, Haare liegen als 3D-Kappe auf dem
+  Kopf). Deine Mimik kommt als Abweichung von deiner Ruhehaltung dazu (die App merkt sich, wie dein Gesicht
+  entspannt aussieht). Der Mund ist mit dem Mund aus dem Foto gefüllt und wird beim Öffnen dunkler.
+  Ohne Haken wird das Foto wie früher flach auf deine eigene Gesichtsform gezogen.
 - **Frisur vom Foto übernehmen** (Schritt 1, standardmäßig an): Um das Gesicht kommen drei zusätzliche Ringe, die nach
   oben weit in die Haare reichen. Der Hintergrund des Fotos wird dabei per Personen-Maske durchsichtig, so werden nur
   Haare übertragen. Ohne Haken wird wie früher nur die Gesichtsfläche (Augenbrauen bis Kinn) ersetzt.

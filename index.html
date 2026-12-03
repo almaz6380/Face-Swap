@@ -126,6 +126,7 @@
     <div class="chips" id="modes" style="margin-top:12px">
       <button class="chip on" data-m="3d">🎭 3D-Figur</button>
       <button class="chip" data-m="photo">📷 Foto-Gesicht</button>
+      <button class="chip" data-m="self">🙂 Mein Gesicht</button>
     </div>
     <div class="card" style="margin-top:12px; display:flex; flex-direction:column; gap:12px">
       <div class="stack" id="p-3d">
@@ -133,6 +134,9 @@
         <canvas id="figPreview" width="480" height="480"></canvas>
         <div class="stack hidden" id="figEditor"></div>
         <div class="status" id="figStatus"></div>
+      </div>
+      <div class="stack hidden" id="p-self">
+        <p class="note" style="margin:0">Du reagierst mit deinem echten Gesicht – ohne Tausch. Freistellen, Pausen und alle Layouts funktionieren genauso.</p>
       </div>
       <div class="stack hidden" id="p-photo">
         <label class="pick" id="photoPick">
@@ -146,6 +150,7 @@
         </div>
         <canvas id="photoPreview" class="preview hidden"></canvas>
         <div class="status" id="photoStatus"></div>
+        <label class="check"><input type="checkbox" id="head3d" checked> 3D-Kopf: Kopfform aus dem Foto (räumlich, dreht sich echt mit – Mimik kommt von dir)</label>
         <label class="check"><input type="checkbox" id="hairOn" checked> Frisur vom Foto übernehmen (Haare und Stirn aus dem Foto statt deiner eigenen)</label>
         <label class="check"><input type="checkbox" id="consent"> Das bin ich – oder die Person auf dem Foto hat zugestimmt, dass ich ihr Gesicht verwende.</label>
       </div>
@@ -235,7 +240,7 @@ const N = 468;
 
 const state = {
   step: 0,
-  mode: "3d",           // "3d" = 3D-Figur, "photo" = Foto-Gesicht
+  mode: "3d",           // "3d" = 3D-Figur, "photo" = Foto-Gesicht, "self" = eigenes Gesicht (kein Tausch)
   fig: "robo",
   bs: {}, mat: null,    // Mimik-Werte (Blendshapes) und Kopf-Matrix von MediaPipe
   photo: null,          // { canvas, pts (px), tris, uv, alpha, avg }
@@ -347,13 +352,15 @@ async function handlePhoto(file) {
     if (!res.faceLandmarks || !res.faceLandmarks.length) throw new Error("noface");
     const L = res.faceLandmarks[0];
     const pts = L.slice(0, N).map((p, i) => [p.x * c.width + (i % 7) * 1e-3, p.y * c.height + (i % 5) * 1e-3]);
-    const tris = delaunay(pts)
-      .filter(([a, b, d]) => !(INNER_LIPS.has(a) && INNER_LIPS.has(b) && INNER_LIPS.has(d)))
-      // einheitliche Drehrichtung: Dreiecke, die sich live umklappen (Kopf gedreht), werden dann weggelassen
-      .map(([a, b, d]) => {
-        const cr = (pts[b][0] - pts[a][0]) * (pts[d][1] - pts[a][1]) - (pts[b][1] - pts[a][1]) * (pts[d][0] - pts[a][0]);
-        return cr < 0 ? [a, d, b] : [a, b, d];
-      });
+    const inMouth = ([a, b, d]) => INNER_LIPS.has(a) && INNER_LIPS.has(b) && INNER_LIPS.has(d);
+    // einheitliche Drehrichtung: Dreiecke, die sich live umklappen (Kopf gedreht), werden dann weggelassen
+    const all = delaunay(pts).map(([a, b, d]) => {
+      const cr = (pts[b][0] - pts[a][0]) * (pts[d][1] - pts[a][1]) - (pts[b][1] - pts[a][1]) * (pts[d][0] - pts[a][0]);
+      return cr < 0 ? [a, d, b] : [a, b, d];
+    });
+    const tris = all.filter(t => !inMouth(t));
+    // Mundinneres: im flachen Modus offen (dein echter Mund ist sichtbar), im 3D-Kopf mit dem Mund aus dem Foto gefüllt
+    const mouthTris = all.filter(inMouth);
     const oval = FACE_OVAL.map(i => pts[i]);
     const fw = Math.hypot(pts[234][0] - pts[454][0], pts[234][1] - pts[454][1]);
     const alpha = pts.map(p => Math.min(1, distToPolygon(p, oval) / (0.09 * fw)));
@@ -362,7 +369,8 @@ async function handlePhoto(file) {
     st.textContent = "Frisur wird freigestellt …";
     const tex = await photoWithPersonMask(c);
     const hair = buildHairMesh(pts, c, alpha, tris);
-    state.photo = { canvas: c, tex, pts, tris, uv, alpha, hair, avg: sampleAvg(cx, c.width, c.height, pts) };
+    const local = headLocal(L.slice(0, N).map(p => [p.x * c.width, p.y * c.height, p.z * c.width]));
+    state.photo = { canvas: c, tex, pts, tris, mouthTris, uv, alpha, hair, local, avg: sampleAvg(cx, c.width, c.height, pts) };
     drawPhotoPreview();
     st.className = "status ok"; st.textContent = `✓ Gesicht erkannt (${tris.length} Dreiecke)`;
     uploadPhotoTexture();
@@ -446,9 +454,13 @@ function liveHairPoints(lm, vw, vh, loc, out) {
   for (let j = 0; j < loc.length; j++) {
     const [a, b, c] = loc[j];
     const w = V3.add(f.mid, V3.add(V3.mul(f.X, a * f.fw), V3.add(V3.mul(f.Y, b * f.fw), V3.mul(f.Z, c * f.fw))));
-    out[j] = [w[0] / vw, w[1] / vh];
+    out[j] = [w[0] / vw, w[1] / vh, w[2] / vw];
   }
   return out;
+}
+// Gesichtspunkte in Kopf-Koordinaten (Gesichtsbreiten): unabhängig von Lage, Drehung und Größe im Bild
+function headLocal(P, f = headFrame(P)) {
+  return P.map(p => { const d = V3.sub(p, f.mid); return [V3.dot(d, f.X) / f.fw, V3.dot(d, f.Y) / f.fw, V3.dot(d, f.Z) / f.fw]; });
 }
 function buildHairMesh(pts, c, faceAlpha, faceTris) {
   const fac = hairFactors(pts), M = FACE_OVAL.length;
@@ -532,7 +544,7 @@ function drawPhotoPreview() {
   pv.classList.remove("hidden");
 }
 function refreshPhotoNext() {
-  $("photoNext").disabled = state.mode === "3d" ? !(av && av.cur) : !(state.photo && $("consent").checked);
+  $("photoNext").disabled = state.mode === "self" ? false : state.mode === "3d" ? !(av && av.cur) : !(state.photo && $("consent").checked);
 }
 
 $("photoInput").onchange = e => e.target.files[0] && handlePhoto(e.target.files[0]);
@@ -578,15 +590,15 @@ $("videoNext").onclick = () => go(2);
 
 /* ================= WebGL: Foto-Gesicht auf Live-Gesicht ================= */
 const glCanvas = document.createElement("canvas");
-const gl = glCanvas.getContext("webgl", { premultipliedAlpha: true, alpha: true });
-let glProg, bufPos, bufUv, bufA, bufIdx, tex, uGain, nIdx = 0;
+const gl = glCanvas.getContext("webgl", { premultipliedAlpha: true, alpha: true, depth: true });
+let glProg, bufPos, bufUv, bufA, bufIdx, tex, uGain, nIdx = 0, nMouth = 0;
 function initGL() {
   const sh = (type, src) => { const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s);
     if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s)); return s; };
   glProg = gl.createProgram();
-  gl.attachShader(glProg, sh(gl.VERTEX_SHADER, `attribute vec2 aPos; attribute vec2 aUv; attribute float aA;
+  gl.attachShader(glProg, sh(gl.VERTEX_SHADER, `attribute vec3 aPos; attribute vec2 aUv; attribute float aA;
     varying vec2 vUv; varying float vA;
-    void main(){ vUv = aUv; vA = aA; gl_Position = vec4(aPos.x * 2.0 - 1.0, 1.0 - aPos.y * 2.0, 0.0, 1.0); }`));
+    void main(){ vUv = aUv; vA = aA; gl_Position = vec4(aPos.x * 2.0 - 1.0, 1.0 - aPos.y * 2.0, clamp(aPos.z * 1.5, -0.99, 0.99), 1.0); }`));
   gl.attachShader(glProg, sh(gl.FRAGMENT_SHADER, `precision mediump float;
     uniform sampler2D uTex; uniform vec3 uGain; varying vec2 vUv; varying float vA;
     void main(){ vec4 c = texture2D(uTex, vUv); vec3 rgb = clamp(c.rgb * uGain, 0.0, 1.0);
@@ -615,28 +627,60 @@ function uploadPhotoTexture() {
   const m = hairOn() ? p.hair : p;
   gl.bindBuffer(gl.ARRAY_BUFFER, bufUv); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(m.uv.flat()), gl.STATIC_DRAW);
   gl.bindBuffer(gl.ARRAY_BUFFER, bufA); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(m.alpha), gl.STATIC_DRAW);
-  gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, bufIdx); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint16Array(m.tris.flat()), gl.STATIC_DRAW);
-  nIdx = m.tris.length * 3; nPts = m.uv.length;
+  const tris = head3d() && p.mouthTris ? m.tris.concat(p.mouthTris) : m.tris;
+  gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, bufIdx); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint16Array(tris.flat()), gl.STATIC_DRAW);
+  nIdx = tris.length * 3; nMouth = tris.length - m.tris.length; nPts = m.uv.length;
 }
-const posArr = new Float32Array((N + RINGS * FACE_OVAL.length) * 2);
-let nPts = N, liveExt = [];
+const posArr = new Float32Array((N + RINGS * FACE_OVAL.length) * 3);
+let nPts = N, liveExt = [], calib = null;
+const head3d = () => $("head3d").checked;
+$("head3d").onchange = () => { calib = null; if (state.photo) uploadPhotoTexture(); };
+// Ruhiges Gesicht? Dann darf die Neutral-Haltung nachgeführt werden (Mimik = Abweichung davon)
+const neutralNow = () => ["jawOpen", "mouthSmileLeft", "mouthSmileRight", "eyeBlinkLeft", "eyeBlinkRight", "mouthPucker", "mouthFunnel", "browInnerUp"]
+  .every(k => (state.bs[k] || 0) < 0.25);
 function renderFace(vw, vh) {
   if (glCanvas.width !== vw || glCanvas.height !== vh) { glCanvas.width = vw; glCanvas.height = vh; }
   gl.viewport(0, 0, vw, vh);
-  gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT);
-  for (let i = 0; i < N; i++) { posArr[i * 2] = state.lm[i][0]; posArr[i * 2 + 1] = state.lm[i][1]; }
+  gl.clearColor(0, 0, 0, 0); gl.clearDepth(1); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+  const P = state.lm.map(([x, y, z]) => [x * vw, y * vh, z * vw]);
+  const three = head3d() && state.photo.local;
+  if (three) {
+    // 3D-Kopf: Form aus dem Foto, gedreht/verschoben wie dein Kopf; dazu deine Mimik als Abweichung von deiner Ruhehaltung
+    const f = headFrame(P), live = headLocal(P, f), ph = state.photo.local;
+    if (!calib) calib = live.map(q => q.slice());
+    else if (neutralNow()) for (let i = 0; i < N; i++) for (let k = 0; k < 3; k++) calib[i][k] += (live[i][k] - calib[i][k]) * 0.04;
+    for (let i = 0; i < N; i++) {
+      const a = ph[i][0] + live[i][0] - calib[i][0], b = ph[i][1] + live[i][1] - calib[i][1], c = ph[i][2] + live[i][2] - calib[i][2];
+      posArr[i * 3] = (f.mid[0] + (f.X[0] * a + f.Y[0] * b + f.Z[0] * c) * f.fw) / vw;
+      posArr[i * 3 + 1] = (f.mid[1] + (f.X[1] * a + f.Y[1] * b + f.Z[1] * c) * f.fw) / vh;
+      posArr[i * 3 + 2] = (f.mid[2] + (f.X[2] * a + f.Y[2] * b + f.Z[2] * c) * f.fw) / vw;
+    }
+    gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL);
+  } else {
+    for (let i = 0; i < N; i++) { posArr[i * 3] = state.lm[i][0]; posArr[i * 3 + 1] = state.lm[i][1]; posArr[i * 3 + 2] = 0; }
+    gl.disable(gl.DEPTH_TEST);
+  }
   if (nPts > N) {
-    // Ringe live berechnen; in Bildpunkten, damit Breite und Höhe gleich zählen
+    // Haar-Kappe live berechnen; in Bildpunkten, damit Breite und Höhe gleich zählen
     liveExt.length = 0; liveHairPoints(state.lm, vw, vh, state.photo.hair.loc, liveExt);
-    for (let j = 0; j < liveExt.length; j++) { posArr[(N + j) * 2] = liveExt[j][0]; posArr[(N + j) * 2 + 1] = liveExt[j][1]; }
+    for (let j = 0; j < liveExt.length; j++) {
+      const o = (N + j) * 3; posArr[o] = liveExt[j][0]; posArr[o + 1] = liveExt[j][1]; posArr[o + 2] = three ? liveExt[j][2] : 0;
+    }
   }
   gl.useProgram(glProg);
-  gl.bindBuffer(gl.ARRAY_BUFFER, bufPos); gl.bufferData(gl.ARRAY_BUFFER, posArr.subarray(0, nPts * 2), gl.DYNAMIC_DRAW);
-  attrib("aPos", bufPos, 2); attrib("aUv", bufUv, 2); attrib("aA", bufA, 1);
+  gl.bindBuffer(gl.ARRAY_BUFFER, bufPos); gl.bufferData(gl.ARRAY_BUFFER, posArr.subarray(0, nPts * 3), gl.DYNAMIC_DRAW);
+  attrib("aPos", bufPos, 3); attrib("aUv", bufUv, 2); attrib("aA", bufA, 1);
   gl.uniform3fv(uGain, state.gain);
   gl.bindTexture(gl.TEXTURE_2D, tex);
   gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, bufIdx);
-  gl.drawElements(gl.TRIANGLES, nIdx, gl.UNSIGNED_SHORT, 0);
+  const mIdx = three ? nMouth * 3 : 0;
+  gl.drawElements(gl.TRIANGLES, nIdx - mIdx, gl.UNSIGNED_SHORT, 0);
+  if (mIdx) {
+    // Mundinneres: je weiter offen, desto dunkler (sonst wirken die gedehnten Foto-Zähne wie eine Zunge)
+    const k = 1 - 0.8 * Math.min(1, (state.bs.jawOpen || 0) * 1.6);
+    gl.uniform3fv(uGain, state.gain.map(g => g * k));
+    gl.drawElements(gl.TRIANGLES, mIdx, gl.UNSIGNED_SHORT, (nIdx - mIdx) * 2);
+  }
 }
 
 /* ================= 3D-Figuren ================= */
@@ -910,6 +954,7 @@ function setMode(m) {
   state.mode = m; try { localStorage.setItem("fr-mode", m); } catch {}
   [...$("modes").children].forEach(c => c.classList.toggle("on", c.dataset.m === m));
   $("p-3d").classList.toggle("hidden", m !== "3d"); $("p-photo").classList.toggle("hidden", m !== "photo");
+  $("p-self").classList.toggle("hidden", m !== "self");
   if (m === "3d") { selectFigure(state.fig); if (state.step === 0) startFigPreview(); }
   refreshPhotoNext();
 }
@@ -965,6 +1010,7 @@ let camStream = null, loopOn = false, lastCamT = -1, frameNo = 0;
 
 async function startStudio() {
   $("labelOnWrap").classList.toggle("hidden", state.mode !== "photo");
+  $("swapOn").parentElement.classList.toggle("hidden", state.mode === "self");
   if (!camStream) {
     try {
       camStream = await navigator.mediaDevices.getUserMedia({
@@ -1131,7 +1177,7 @@ function loop() {
     if (cam.videoWidth) updateGain(cam.videoWidth, cam.videoHeight);
     compose();
   } catch (e) { console.error(e); }
-  $("faceHint").classList.toggle("hidden", state.faceSeen || !cam.videoWidth || !$("swapOn").checked);
+  $("faceHint").classList.toggle("hidden", state.faceSeen || !cam.videoWidth || !$("swapOn").checked || state.mode === "self");
   requestAnimationFrame(loop);
 }
 
@@ -1368,7 +1414,7 @@ window.FR.pwa = { isStandalone, isIOS };
 
 try { const m = localStorage.getItem("fr-mode"), f = localStorage.getItem("fr-fig");
   if (FIGURES.some(x => x.id === f)) state.fig = f;
-  if (m === "photo" || m === "3d") state.mode = m; } catch {}
+  if (m === "photo" || m === "3d" || m === "self") state.mode = m; } catch {}
 go(0);
 setMode(state.mode);
 </script>
